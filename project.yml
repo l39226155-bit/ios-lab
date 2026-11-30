@@ -1,0 +1,36 @@
+# XcodeGen spec: `xcodegen generate` writes JailbreakLab.xcodeproj.
+# Kept as YAML so the repository does not carry a hand-written .pbxproj.
+name: JailbreakLab
+options:
+  bundleIdPrefix: dev.local
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+packages:
+  JailbreakCore:
+    path: JailbreakCore
+targets:
+  JailbreakLab:
+    type: application
+    platform: iOS
+    dependencies:
+      - package: JailbreakCore
+        product: JailbreakCore
+    sources:
+      - path: JailbreakLab
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.local.jailbreaklab
+        PRODUCT_NAME: JailbreakLab
+        INFOPLIST_FILE: JailbreakLab/Info.plist
+        CODE_SIGN_ENTITLEMENTS: JailbreakLab/JailbreakLab.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic

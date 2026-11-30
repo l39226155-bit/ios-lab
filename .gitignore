@@ -1,0 +1,6 @@
+build/
+JailbreakCore/.build/
+__pycache__/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+.DS_Store

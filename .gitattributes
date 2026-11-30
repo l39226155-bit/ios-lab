@@ -1,0 +1,10 @@
+# The macOS runner executes these files. CRLF would make bash fail with
+# "bad interpreter: /usr/bin/env bash\r", so text is stored and checked out
+# with LF everywhere.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.swift text eol=lf
+*.yml text eol=lf
+*.plist text eol=lf
+*.md text eol=lf

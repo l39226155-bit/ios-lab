@@ -1,0 +1,33 @@
+name: build-ipa
+
+# Builds the unsigned IPA on a macOS runner, where Xcode and the iOS SDK exist.
+# Assumes this repository root is the ios-lab folder.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Tests
+        run: ./test-core.sh
+
+      - name: Build and package IPA
+        run: ./build-ipa.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: JailbreakLab-ipa
+          path: build/JailbreakLab.ipa
+          if-no-files-found: error

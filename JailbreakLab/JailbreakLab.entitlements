@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Only useful for a debug build on your own device. -->
+	<key>get-task-allow</key>
+	<true/>
+
+	<!--
+	What a real payload would need, and what Apple never signs for third parties:
+	  platform-application            -> run as a platform binary
+	  com.apple.private.security.no-sandbox
+	  com.apple.private.skip-library-validation
+	  com.apple.private.persona-mgmt  -> required since iOS 17.6 to spawn as root
+
+	ldid -S can fake these on a device that has *already* lost code-signing
+	enforcement. Without that prerequisite they only produce a crash on launch.
+	-->
+</dict>
+</plist>
