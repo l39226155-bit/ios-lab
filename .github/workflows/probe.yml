@@ -1,0 +1,16 @@
+name: probe
+
+# Diagnostic only: shows which hosted runner labels this account actually gets.
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: uname -a && echo LINUX_RUNNER_OK
+
+  macos-intel:
+    runs-on: macos-13
+    steps:
+      - run: sw_vers && echo MACOS13_RUNNER_OK
