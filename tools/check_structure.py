@@ -24,10 +24,15 @@ REFERENCE = re.compile(r"\b([A-Z]\w+)\.(?:run|probe|summary|layout|requirements|
 
 
 def strip_noise(source: str) -> str:
-    """Drop comments and string literals so their contents cannot unbalance us."""
+    """Drop string literals and comments so their contents cannot unbalance us.
+
+    Strings are removed first: a URL literal such as `"https://host"` contains
+    `//`, and stripping comments first would cut the literal in half and let the
+    quote matcher swallow the code after it.
+    """
+    source = re.sub(r'"(?:\\.|[^"\\])*"', '""', source)
     source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
     source = re.sub(r"//[^\n]*", "", source)
-    source = re.sub(r'"(?:\\.|[^"\\])*"', '""', source)
     return source
 
 
