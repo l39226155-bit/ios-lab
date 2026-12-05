@@ -175,14 +175,15 @@ final class OTAServer {
         connection.send(
             content: nil,
             contentContext: .defaultMessage,
-            isComplete: true
-        ) { _ in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
-                connection.cancel()
+            isComplete: true,
+            completion: .contentProcessed { [weak self] _ in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
+                    connection.cancel()
+                }
+                // If the peer never closes, the socket is not left dangling.
+                self?.queue.asyncAfter(deadline: .now() + 30) { connection.cancel() }
             }
-            // If the peer never closes, the socket is not left dangling.
-            self.queue.asyncAfter(deadline: .now() + 30) { connection.cancel() }
-        }
+        )
     }
 
     /// One chunk in flight at a time. Waiting for `.contentProcessed` is what
