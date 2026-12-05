@@ -1,19 +1,6 @@
 import XCTest
 @testable import JailbreakCore
 
-/// A bootstrap check that can be pointed at any imaginary device.
-private struct FakeFileSystem: FileSystemProbe {
-    let existing: Set<String>
-
-    init(_ existing: [String]) {
-        self.existing = Set(existing)
-    }
-
-    func exists(atPath path: String) -> Bool {
-        existing.contains(path)
-    }
-}
-
 final class BootstrapTests: XCTestCase {
     func testLayoutIsWellFormed() {
         XCTAssertEqual(RootlessBootstrap.root, "/var/jb")

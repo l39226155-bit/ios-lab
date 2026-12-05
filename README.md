@@ -16,13 +16,20 @@ JailbreakCore/                  Swift-Package, kein UIKit/SwiftUI
     Version.swift               iOSVersion: parsen, numerisch sortieren
     Support.swift               SupportedWindow + SupportDatabase (Dopamine-Matrix)
     Bootstrap.swift             FileSystemProbe, RootlessBootstrap, Report
-  Tests/JailbreakCoreTests/     19 XCTest-Fälle
+    Location.swift              Coordinate, Katalog, welche Location-Kanäle offen sind
+    Pairing.swift               PairingRecord prüfen, PairingState, PairingMode
+  Tests/JailbreakCoreTests/     41 XCTest-Fälle
 JailbreakLab/                   iOS-App-Target, nutzt das Package
   KernelPrimitives.swift        KernelAccess, ExploitProvider (der leere Hohlraum)
   JailbreakController.swift     Stage-Machine wie Dopamine
   ExploitChain.swift            sechs Primitive als echte Systemproben
   TweakInjection.swift          ElleKit-Bedingungen
-  ContentView.swift             UI
+  LocationSpoofer.swift         Standort-Kanäle, DelegatedLocation
+  PairingController.swift       Pairing-Zustand der Oberfläche
+  ContentView.swift             TabView: Jailbreak / Standort / Pairing
+  JailbreakView.swift           Jailbreak-Bildschirm
+  LocationView.swift            Standort-Wechsler
+  PairingView.swift             Pairing-Modus
 build-ipa.sh                    .app -> .ipa; --selftest überall lauffähig
 test-core.sh                    Tests mit erreichbarer Toolchain (nativ oder WSL)
 tools/
@@ -38,8 +45,10 @@ tools/
 Swift version 6.4.3 (swift-6.4.3-RELEASE), Target: x86_64-unknown-linux-gnu
 Build complete!
 Test Suite 'All tests' passed
-  Executed 19 tests, with 0 failures (0 unexpected) in 0.004 seconds
+  Executed 41 tests, with 0 failures (0 unexpected) in 0.122 seconds
     BootstrapTests  6 tests, 0 failures
+    LocationTests   9 tests, 0 failures
+    PairingTests   13 tests, 0 failures
     SupportTests    7 tests, 0 failures
     VersionTests    6 tests, 0 failures
 ```
@@ -58,6 +67,22 @@ Abgedeckt sind unter anderem: numerische statt lexikalische Versionsordnung
 der gesamte 27.x-Bereich unversorgt bleiben, dass A13 *nicht* bei 17.3.1 endet
 (das ist die A14-Grenze), dass Bootstrap-Lookalikes wie `/var/jbx/...` nicht
 mitzählen, und dass die Fenster disjunkt und aufsteigend sind.
+
+## Standort-Wechsler und Pairing-Modus
+
+Beide Bildschirme sind eingebaut und tun, was ohne Jailbreak möglich ist:
+
+- **Standort** — Koordinaten werden geprüft (Bereich, NaN, `,`/`;`/Leerzeichen
+  als Trenner), sieben Voreinstellungen, Handeingabe, „Anwenden". Eine Position
+  setzen können genau zwei Mechanismen: `com.apple.dt.simulatelocation` über das
+  Developer Disk Image, das nur ein Host über usbmuxd anspricht, oder ein Tweak,
+  der `CLLocationManager` patcht. Keiner der beiden ist hier vorhanden, und der
+  Bildschirm nennt den Kanal, der greifen würde, samt Grund.
+- **Pairing** — eine `.mobiledevicepairing`-Datei einlesen (XML, binär oder
+  Base64) und prüfen: Pflichtschlüssel, UDID-Form (40 Hex oder `8661-…`), HostID.
+  Erzeugen kann die App keine; dafür bräuchte es eine Sitzung auf
+  `/var/run/usbmuxd`, die der Sandbox nicht erlaubt. Der Host-Teil (JitterbugPair
+  oder AltServer) bleibt draußen.
 
 ## Was der Lint nicht konnte, der Compiler schon
 
