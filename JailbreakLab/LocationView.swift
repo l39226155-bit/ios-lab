@@ -6,6 +6,9 @@ import SwiftUI
 struct LocationView: View {
     private static let start = CLLocationCoordinate2D(latitude: 52.5163, longitude: 13.3777)
     private static let startSpan = MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+    /// Named so a drag on the pin can be converted into map coordinates without
+    /// going through the annotation's own frame.
+    private static let mapSpace = "standort-karte"
 
     @State private var pin = LocationView.start
     @State private var camera: MapCameraPosition = .region(
@@ -20,6 +23,13 @@ struct LocationView: View {
     @State private var longitudeText = "13.3777"
     @State private var outcome: String?
     @State private var outcomeIsError = false
+    @State private var isDraggingPin = false
+
+    /// Where the finger went down inside the pin, and where the pin stood then.
+    /// Converting the delta instead of the finger position keeps the pin from
+    /// jumping to the finger on the first frame of the drag.
+    @State private var dragAnchor: CLLocationCoordinate2D?
+    @State private var dragAnchorPoint: CGPoint?
 
     private var provider: LocationProvider { LocationSimulation.current }
 
@@ -39,16 +49,15 @@ struct LocationView: View {
                 Section {
                     MapReader { proxy in
                         Map(position: $camera) {
-                            Annotation("Simulation", coordinate: pin) {
-                                Image(systemName: "mappin.circle.fill")
-                                    .font(.title)
-                                    .foregroundStyle(.red)
-                                    .shadow(radius: 2)
+                            Annotation("Simulation", coordinate: pin, anchor: .bottom) {
+                                MapPin(isDragging: isDraggingPin)
+                                    .highPriorityGesture(dragGesture(proxy))
                             }
                         }
                         .mapStyle(.standard)
                         .frame(height: 260)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .coordinateSpace(.named(LocationView.mapSpace))
                         .onMapCameraChange(frequency: .onEnd) { context in
                             visibleRegion = context.region
                         }
@@ -59,7 +68,7 @@ struct LocationView: View {
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
 
-                    Text("Tippe auf die Karte, um die Nadel zu setzen.")
+                    Text("Tippe auf die Karte oder ziehe die Nadel.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } header: {
@@ -157,6 +166,41 @@ struct LocationView: View {
         }
     }
 
+    // MARK: - Dragging
+
+    private func dragGesture(_ proxy: MapProxy) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(LocationView.mapSpace))
+            .onChanged { value in
+                if dragAnchor == nil {
+                    dragAnchor = pin
+                    dragAnchorPoint = value.startLocation
+                    isDraggingPin = true
+                }
+                guard let anchor = dragAnchor,
+                      let anchorPoint = dragAnchorPoint,
+                      let from = proxy.convert(anchorPoint, from: .named(LocationView.mapSpace)),
+                      let to = proxy.convert(value.location, from: .named(LocationView.mapSpace)) else {
+                    return
+                }
+                let latitude = anchor.latitude + (to.latitude - from.latitude)
+                let longitude = anchor.longitude + (to.longitude - from.longitude)
+                // Rejects the poles and anything the map cannot express, so a
+                // long drag stops at the edge instead of producing NaN.
+                guard Coordinate(latitude, longitude) != nil else { return }
+                movePin(to: CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+            }
+            .onEnded { _ in
+                dragAnchor = nil
+                dragAnchorPoint = nil
+                isDraggingPin = false
+                if let value = coordinate {
+                    recenterIfOffscreen(value)
+                }
+            }
+    }
+
+    // MARK: - State
+
     private func movePin(to location: CLLocationCoordinate2D, recenter: Bool = false) {
         pin = location
         // The fields are the source of truth for validation; keep them in step
@@ -172,7 +216,9 @@ struct LocationView: View {
     }
 
     private func syncPinFromFields() {
-        guard let value = coordinate else { return }
+        // While dragging the pin *is* the input; rewriting it from the rounded
+        // text would fight the finger.
+        guard !isDraggingPin, let value = coordinate else { return }
         pin = CLLocationCoordinate2D(latitude: value.latitude, longitude: value.longitude)
         outcome = nil
     }
@@ -180,6 +226,7 @@ struct LocationView: View {
     /// Centres only when the pin would be invisible, so typing a coordinate
     /// that is already on screen leaves the map alone.
     private func recenterIfOffscreen(_ value: Coordinate) {
+        guard !isDraggingPin else { return }
         let target = CLLocationCoordinate2D(latitude: value.latitude, longitude: value.longitude)
         guard !isVisible(target) else { return }
         withAnimation(.easeInOut(duration: 0.4)) {
@@ -210,5 +257,58 @@ struct LocationView: View {
             outcome = "\(coordinate) nicht gesetzt. \(text)"
             outcomeIsError = true
         }
+    }
+}
+
+/// The marker. Drawn rather than an SF Symbol: a white ring with a gradient
+/// disc and a tip, so it reads as a map pin at a glance and sits exactly on the
+/// coordinate (.bottom anchor).
+struct MapPin: View {
+    let isDragging: Bool
+
+    private var gradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(red: 1.00, green: 0.38, blue: 0.34),
+                Color(red: 0.76, green: 0.09, blue: 0.16),
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: -2) {
+            ZStack {
+                Circle()
+                    .fill(.white)
+                    .frame(width: 36, height: 36)
+                    .shadow(color: .black.opacity(0.30), radius: 4, y: 3)
+                Circle()
+                    .fill(gradient)
+                    .frame(width: 29, height: 29)
+                Circle()
+                    .fill(.white)
+                    .frame(width: 9, height: 9)
+            }
+            PinTip()
+                .fill(gradient)
+                .frame(width: 13, height: 10)
+                .shadow(color: .black.opacity(0.20), radius: 2, y: 2)
+        }
+        .scaleEffect(isDragging ? 1.18 : 1, anchor: .bottom)
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isDragging)
+        .accessibilityLabel("Simulierter Standort")
+    }
+}
+
+struct PinTip: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.closeSubpath()
+        return path
     }
 }

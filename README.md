@@ -74,6 +74,8 @@ Beide Bildschirme sind eingebaut und tun, was ohne Jailbreak möglich ist:
 
 - **Standort** — eine MapKit-Karte mit einer Nadel: ein Tipp auf die Karte
   setzt sie auf die getroffene Koordinate (`MapReader` + `convert(_:from:)`),
+  ziehen verschiebt sie (Delta-Umrechnung im benannten CoordinateSpace, damit
+  die Nadel nicht unter den Finger springt),
   sieben Voreinstellungen zentrieren die Karte, und die Felder bleiben synchron.
   Fällt der Pin beim Tippen aus dem Ausschnitt, holt ihn die Karte nach 450 ms
   ins Bild - entprellt, damit nicht jeder Tastendruck die Kamera zieht.
