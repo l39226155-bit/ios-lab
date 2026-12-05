@@ -24,6 +24,7 @@ JailbreakCore/                  Swift-Package, kein UIKit/SwiftUI
     Provisioning.swift          embedded.mobileprovision -> ExpirationDate, Team
     License.swift               Resttage und Zustand aus einem Datum
     Inflate.swift               Raw Deflate über Apples Compression (nur Darwin)
+    Install.swift               InstallVerdict (UDID/Profil) + OTA-Manifest
   Tests/JailbreakCoreTests/     77 XCTest-Fälle (80 mit dem macOS-Inflater-Test)
 JailbreakLab/                   iOS-App-Target, nutzt das Package
   KernelPrimitives.swift        KernelAccess, ExploitProvider (der leere Hohlraum)
@@ -33,6 +34,8 @@ JailbreakLab/                   iOS-App-Target, nutzt das Package
   LocationSpoofer.swift         Standort-Kanäle, DelegatedLocation
   PairingController.swift       Pairing-Zustand der Oberfläche
   SideloadStore.swift           IPA-Bibliothek, Quellen, Downloads, Persistenz
+  InstallServer.swift           Loopback-Server für itms-services, Install-Aufruf
+  InstallSheet.swift            UDID abfragen, Installierbarkeit prüfen, installieren
   ContentView.swift             TabView: Jailbreak / Standort / Pairing / Sideload
   JailbreakView.swift           Jailbreak-Bildschirm
   LocationView.swift            Standort-Wechsler
@@ -140,11 +143,33 @@ Helper-Bundle (`.../PlugIns/X.app/...`) kann mit seinem Profil nicht einspringen
 weil der Pfad wie bei der Info.plist genau drei Teile haben muss. Bibliotheken
 aus der Zeit vor dieser Änderung werden beim Start einmal nachgelesen.
 
-Was **nicht** läuft und im Reiter unter „Was diese App kann" steht:
-Signieren und Installieren. Ohne Zertifikat und Provisioning Profile gibt es
-keine Signatur, und iOS nimmt ein fremdes Bundle nur über installd/AFC mit
-Pairing-Datensatz an — beides ist für eine Sandbox-App nicht erreichbar. Eine
-geladene IPA bleibt dort liegen; sie startet nicht.
+## Installieren einer fertig signierten IPA
+
+Ein Eintrag in der Bibliothek ist antippbar: der Dialog fragt die UDID ab und
+sagt vorher, ob ein Install überhaupt möglich ist. `Install.verdict` prüft in
+dieser Reihenfolge: Profil vorhanden, Profil nicht abgelaufen, Gerät zugelassen
+(`ProvisionedDevices` oder `ProvisionsAllDevices`). Erst bei `ready` wird der
+Knopf aktiv — eine IPA, deren Profil das Gerät nicht nennt, lehnt iOS ohnehin ab,
+und davor steht es hier im Klartext.
+
+Der Install selbst geht über `itms-services://?action=download-manifest`. Weil
+eine Sandbox-App nichts von außen erreichbar hosten kann, startet sie einen
+`NWListener` auf `127.0.0.1` mit zufälligem Port und liefert dort
+`/manifest.plist` und `/app.ipa` aus; das Manifest wird mit
+`PropertyListSerialization` gebaut und gegen die z_ipa_ geprüft
+(Bundle Identifier, Bundle-Version, `software-package`-Asset).
+
+**Grenze, die ich nicht überschreiten kann:** Ob iOS ein Manifest von `127.0.0.1`
+annimmt, ist nicht dokumentiert und auf diesem Rechner nicht überprüfbar. Der
+Dialog schreibt deshalb hin, was `UIApplication.open` zurückgegeben hat, statt
+„installiert" zu behaupten.
+
+Was **nicht** läuft und im Reiter unter „Was diese App kann" steht: Signieren mit
+Apple-ID. Dafür bräuchte es Anisette-Daten (Apple gibt sie nur an echte Macs und
+iOS-Geräte), einen Zertifikatsantrag über die Developer-API und einen
+Codesign-Lauf im Prozess. Fremde oder geleakte Zertifikate sind keine Option:
+sie gehören jemand anderem, und ein Profil gilt nur für die UDIDs, für die es
+ausgestellt wurde — auf einem fremden Gerät installiert es nichts.
 
 ## Was der Lint nicht konnte, der Compiler schon
 

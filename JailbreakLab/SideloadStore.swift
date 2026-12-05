@@ -16,12 +16,31 @@ struct LibraryItem: Identifiable, Codable, Equatable {
     /// which is not "never expires" but "nothing signed it".
     var expiresAt: Date?
     var teamName: String?
+    /// Needed to answer "would iOS install this here?" before asking iOS.
+    var provisionedDevices: [String]?
+    var provisionsAllDevices: Bool?
     /// nil in a library file written before the profile was read at all, so an
     /// older entry gets checked once instead of showing a wrong badge forever.
     var signatureChecked: Bool?
 
     var licenseState: LicenseState {
         License.state(until: expiresAt, now: Date())
+    }
+
+    /// Rebuilt from the stored fields so the decision itself stays in one place,
+    /// the tested one in the package.
+    var provisionedProfile: ProvisioningProfile? {
+        guard let expiresAt else { return nil }
+        return ProvisioningProfile(
+            expirationDate: expiresAt,
+            teamName: teamName,
+            provisionedDevices: provisionedDevices,
+            provisionsAllDevices: provisionsAllDevices ?? false
+        )
+    }
+
+    func installVerdict(udid: String?, now: Date = Date()) -> InstallVerdict {
+        Install.verdict(profile: provisionedProfile, udid: udid, now: now)
     }
 }
 
@@ -199,8 +218,14 @@ final class SideloadStore: ObservableObject {
             importedAt: Date(),
             expiresAt: inspection.signature?.expirationDate,
             teamName: inspection.signature?.teamName,
+            provisionedDevices: inspection.signature?.provisionedDevices,
+            provisionsAllDevices: inspection.signature?.provisionsAllDevices,
             signatureChecked: true
         )
+    }
+
+    func fileURL(for item: LibraryItem) -> URL {
+        libraryDirectory.appendingPathComponent(item.fileName)
     }
 
     /// Reads the profile out of an already stored file. Entries from before the
@@ -218,6 +243,8 @@ final class SideloadStore: ObservableObject {
             }
             library[index].expiresAt = inspection.signature?.expirationDate
             library[index].teamName = inspection.signature?.teamName
+            library[index].provisionedDevices = inspection.signature?.provisionedDevices
+            library[index].provisionsAllDevices = inspection.signature?.provisionsAllDevices
             library[index].signatureChecked = true
             changed = true
         }

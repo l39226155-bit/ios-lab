@@ -1,23 +1,38 @@
 import Foundation
 
 /// The parts of an `embedded.mobileprovision` that decide how long an app keeps
-/// running.
+/// running and whether this device is allowed to install it at all.
 public struct ProvisioningProfile: Equatable, Sendable {
     public let expirationDate: Date
     public let name: String?
     public let teamName: String?
     public let uuid: String?
+    public let teamIdentifier: String?
+    /// nil when the key is absent, which for a development profile is different
+    /// from an empty list.
+    public let provisionedDevices: [String]?
+    /// Present in enterprise profiles: every device may install, no UDID list.
+    public let provisionsAllDevices: Bool
+    public let applicationIdentifier: String?
 
     public init(
         expirationDate: Date,
         name: String? = nil,
         teamName: String? = nil,
-        uuid: String? = nil
+        uuid: String? = nil,
+        teamIdentifier: String? = nil,
+        provisionedDevices: [String]? = nil,
+        provisionsAllDevices: Bool = false,
+        applicationIdentifier: String? = nil
     ) {
         self.expirationDate = expirationDate
         self.name = name
         self.teamName = teamName
         self.uuid = uuid
+        self.teamIdentifier = teamIdentifier
+        self.provisionedDevices = provisionedDevices
+        self.provisionsAllDevices = provisionsAllDevices
+        self.applicationIdentifier = applicationIdentifier
     }
 }
 
@@ -49,11 +64,16 @@ public enum Provisioning {
               let expiration = dictionary["ExpirationDate"] as? Date else {
             return nil
         }
+        let entitlements = dictionary["Entitlements"] as? [String: Any]
         return ProvisioningProfile(
             expirationDate: expiration,
             name: dictionary["Name"] as? String,
             teamName: dictionary["TeamName"] as? String,
-            uuid: dictionary["UUID"] as? String
+            uuid: dictionary["UUID"] as? String,
+            teamIdentifier: (dictionary["TeamIdentifier"] as? [String])?.first,
+            provisionedDevices: dictionary["ProvisionedDevices"] as? [String],
+            provisionsAllDevices: (dictionary["ProvisionsAllDevices"] as? Bool) ?? false,
+            applicationIdentifier: entitlements?["application-identifier"] as? String
         )
     }
 }

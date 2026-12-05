@@ -22,6 +22,8 @@
 	<string>1</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Der Installer stellt Manifest und IPA nur auf 127.0.0.1 bereit, damit iOS sie abholen kann.</string>
 	<key>MinimumOSVersion</key>
 	<string>17.0</string>
 	<key>UILaunchScreen</key>

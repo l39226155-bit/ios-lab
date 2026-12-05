@@ -11,6 +11,7 @@ struct SideloadView: View {
     @StateObject private var store = SideloadStore()
     @State private var isPickingFile = false
     @State private var repositoryURL = ""
+    @State private var installTarget: LibraryItem?
 
     var body: some View {
         NavigationStack {
@@ -53,6 +54,9 @@ struct SideloadView: View {
                 guard case .success(let urls) = result, let url = urls.first else { return }
                 Task { await store.importIPA(from: url) }
             }
+            .sheet(item: $installTarget) { item in
+                InstallSheet(item: item, fileURL: store.fileURL(for: item))
+            }
         }
     }
 
@@ -65,13 +69,19 @@ struct SideloadView: View {
                 EmptyLibraryCard { isPickingFile = true }
             } else {
                 ForEach(store.library) { item in
-                    LibraryAppRow(item: item)
-                        .swipeActions {
-                            Button("Löschen", role: .destructive) { store.remove(item) }
-                        }
-                        .contextMenu {
-                            Button("Löschen", role: .destructive) { store.remove(item) }
-                        }
+                    Button {
+                        installTarget = item
+                    } label: {
+                        LibraryAppRow(item: item)
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions {
+                        Button("Löschen", role: .destructive) { store.remove(item) }
+                    }
+                    .contextMenu {
+                        Button("Installieren…") { installTarget = item }
+                        Button("Löschen", role: .destructive) { store.remove(item) }
+                    }
                 }
             }
         } header: {
@@ -193,14 +203,19 @@ struct SideloadView: View {
                 detail: "HTTPS-Quellen, JSON-Prüfung, Download in die Bibliothek."
             )
             CapabilityRow(
-                title: "Signieren mit Apple-ID",
-                works: false,
-                detail: "Braucht den Anisette-/Developer-API-Weg und ein Zertifikat; eine Sandbox-App bekommt beides nicht ohne Host."
+                title: "Fertige IPA installieren (itms-services)",
+                works: true,
+                detail: "Profil, Ablauf und UDID werden vorher geprüft; die Dateien liefert die App über 127.0.0.1 aus. Ob iOS Loopback-Manifeste annimmt, ist nicht garantiert."
             )
             CapabilityRow(
-                title: "Installieren einer IPA",
+                title: "Signieren mit Apple-ID",
                 works: false,
-                detail: "iOS installiert fremde Bundles nur über installd/AFC mit Pairing-Datensatz. Ohne Jailbreak und ohne Host gibt es diesen Kanal nicht."
+                detail: "Braucht Anisette-Daten, ein Zertifikat über die Developer-API und einen Codesign-Lauf im Prozess. Anisette gibt Apple nur an echte Macs und iOS-Geräte, und codesign fehlt in der Sandbox."
+            )
+            CapabilityRow(
+                title: "Unsignierte IPA installieren",
+                works: false,
+                detail: "iOS nimmt kein unsigniertes Bundle an. Dafür bräuchte es installd/AFC mit Pairing-Datensatz und einen Jailbreak."
             )
         } header: {
             Text("Was diese App kann")
@@ -218,7 +233,7 @@ struct SideloadView: View {
 /// Rounded bundle icon. The gradient is derived from the bundle identifier with
 /// a plain scalar sum, not `hashValue`, which is randomised per process and
 /// would repaint every icon on each launch.
-private struct AppIcon: View {
+struct AppIcon: View {
     let seed: String
     let symbol: String
 
@@ -254,7 +269,7 @@ private struct AppIcon: View {
 }
 
 /// The countdown capsule that sits where the App Store puts "LADEN".
-private struct Pill: View {
+struct Pill: View {
     let text: String
     let tint: Color
 
