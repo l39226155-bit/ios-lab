@@ -1,27 +1,6 @@
 import Combine
-import Compression
 import Foundation
 import JailbreakCore
-
-/// Raw deflate as stored in a ZIP entry. Apple's libcompression takes the
-/// headerless stream that ZIP uses, which is why no zlib wrapper is needed.
-enum Inflate {
-    static func rawDeflate(_ data: Data, expectedSize: Int) -> Data? {
-        guard expectedSize > 0 else { return Data() }
-        var output = Data(count: expectedSize)
-        let written = output.withUnsafeMutableBytes { destination -> Int in
-            guard let target = destination.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-            return data.withUnsafeBytes { source -> Int in
-                guard let input = source.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-                return compression_decode_buffer(
-                    target, expectedSize, input, data.count, nil, COMPRESSION_ZLIB
-                )
-            }
-        }
-        guard written == expectedSize else { return nil }
-        return output
-    }
-}
 
 /// An IPA the user has in this app's own storage.
 struct LibraryItem: Identifiable, Codable, Equatable {

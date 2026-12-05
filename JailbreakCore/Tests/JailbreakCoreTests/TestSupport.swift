@@ -29,41 +29,49 @@ extension Data {
     }
 }
 
-/// Builds a real ZIP with stored (uncompressed) entries: local headers, central
-/// directory and end-of-central-directory, all little-endian. Stored entries
-/// mean the reader can be exercised without zlib, on any platform.
-func makeStoredZip(_ files: [(String, Data)]) -> Data {
+/// One file to put in a test archive. `compressed` is already in its stored
+/// form, so a fixture can be either method 0 or a real deflate stream.
+struct ZipFixture {
+    let path: String
+    let method: UInt16
+    let compressed: Data
+    let uncompressedSize: Int
+}
+
+/// Builds a real ZIP: local headers, central directory and
+/// end-of-central-directory, all little-endian.
+func makeZip(_ files: [ZipFixture]) -> Data {
     var archive = Data()
     var directory = Data()
 
     for file in files {
-        let name = Data(file.0.utf8)
+        let name = Data(file.path.utf8)
         let offset = UInt32(archive.count)
 
         archive.appendLE(UInt32(0x0403_4b50))   // local header
         archive.appendLE(UInt16(20))           // version needed
         archive.appendLE(UInt16(0))            // flags
-        archive.appendLE(UInt16(0))            // method: stored
+        archive.appendLE(file.method)
         archive.appendLE(UInt16(0))            // time
         archive.appendLE(UInt16(0))            // date
         archive.appendLE(UInt32(0))            // crc32 (the reader ignores it)
-        archive.appendLE(UInt32(file.1.count))
-        archive.appendLE(UInt32(file.1.count))
+        archive.appendLE(UInt32(file.compressed.count))
+        archive.appendLE(UInt32(file.uncompressedSize))
         archive.appendLE(UInt16(name.count))
         archive.appendLE(UInt16(0))
         archive.append(name)
-        archive.append(file.1)
+        archive.append(file.compressed)
 
         directory.appendLE(UInt32(0x0201_4b50)) // central header
         directory.appendLE(UInt16(20))          // version made by
         directory.appendLE(UInt16(20))          // version needed
         directory.appendLE(UInt16(0))           // flags
-        directory.appendLE(UInt16(0))           // method
+        directory.appendLE(file.method)
         directory.appendLE(UInt16(0))           // time
         directory.appendLE(UInt16(0))           // date
         directory.appendLE(UInt32(0))           // crc32
-        directory.appendLE(UInt32(file.1.count))
-        directory.appendLE(UInt32(file.1.count))
+        directory.appendLE(UInt32(file.compressed.count))
+        directory.appendLE(UInt32(file.uncompressedSize))
         directory.appendLE(UInt16(name.count))
         directory.appendLE(UInt16(0))           // extra
         directory.appendLE(UInt16(0))           // comment
@@ -86,6 +94,11 @@ func makeStoredZip(_ files: [(String, Data)]) -> Data {
     archive.appendLE(directoryOffset)
     archive.appendLE(UInt16(0))
     return archive
+}
+
+/// Convenience: everything stored, which every platform can read without zlib.
+func makeStoredZip(_ files: [(String, Data)]) -> Data {
+    makeZip(files.map { ZipFixture(path: $0.0, method: 0, compressed: $0.1, uncompressedSize: $0.1.count) })
 }
 
 /// An Info.plist as an app bundle really carries it.

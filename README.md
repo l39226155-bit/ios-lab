@@ -61,6 +61,11 @@ Test Suite 'All tests' passed
     ZipTests         7 tests, 0 failures
 ```
 
+Auf dem macOS-Runner kommen drei Fälle dazu (66 insgesamt): sie erzeugen eine
+deflate-komprimierte Info.plist und lesen sie durch den echten Inflater. Unter
+Linux sind sie per `#if canImport(Compression)` nicht kompiliert.
+```
+
 Reproduzieren: `./test-core.sh`. Auf einem Mac mit Xcode genügt
 `cd JailbreakCore && swift test`. Dieselben 19 Tests laufen im CI mit
 Xcode 26.6 auf macOS durch, bevor dort gebaut wird.
