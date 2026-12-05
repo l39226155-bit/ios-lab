@@ -18,7 +18,10 @@ JailbreakCore/                  Swift-Package, kein UIKit/SwiftUI
     Bootstrap.swift             FileSystemProbe, RootlessBootstrap, Report
     Location.swift              Coordinate, Katalog, welche Location-Kanäle offen sind
     Pairing.swift               PairingRecord prüfen, PairingState, PairingMode
-  Tests/JailbreakCoreTests/     41 XCTest-Fälle
+    Zip.swift                   ZIP-Central-Directory lesen, ohne Fremdbibliothek
+    IPA.swift                   Payload/Info.plist -> Name, Bundle ID, Version
+    Repository.swift            Quellen-JSON, HTTPS-Pflicht, Update-Vergleich
+  Tests/JailbreakCoreTests/     63 XCTest-Fälle
 JailbreakLab/                   iOS-App-Target, nutzt das Package
   KernelPrimitives.swift        KernelAccess, ExploitProvider (der leere Hohlraum)
   JailbreakController.swift     Stage-Machine wie Dopamine
@@ -26,10 +29,12 @@ JailbreakLab/                   iOS-App-Target, nutzt das Package
   TweakInjection.swift          ElleKit-Bedingungen
   LocationSpoofer.swift         Standort-Kanäle, DelegatedLocation
   PairingController.swift       Pairing-Zustand der Oberfläche
-  ContentView.swift             TabView: Jailbreak / Standort / Pairing
+  SideloadStore.swift           IPA-Bibliothek, Quellen, Downloads, Persistenz
+  ContentView.swift             TabView: Jailbreak / Standort / Pairing / Sideload
   JailbreakView.swift           Jailbreak-Bildschirm
   LocationView.swift            Standort-Wechsler
   PairingView.swift             Pairing-Modus
+  SideloadView.swift            Sideload X: Store / Import / Meine Apps
 build-ipa.sh                    .app -> .ipa; --selftest überall lauffähig
 test-core.sh                    Tests mit erreichbarer Toolchain (nativ oder WSL)
 tools/
@@ -45,12 +50,15 @@ tools/
 Swift version 6.4.3 (swift-6.4.3-RELEASE), Target: x86_64-unknown-linux-gnu
 Build complete!
 Test Suite 'All tests' passed
-  Executed 41 tests, with 0 failures (0 unexpected) in 0.122 seconds
-    BootstrapTests  6 tests, 0 failures
-    LocationTests   9 tests, 0 failures
-    PairingTests   13 tests, 0 failures
-    SupportTests    7 tests, 0 failures
-    VersionTests    6 tests, 0 failures
+  Executed 63 tests, with 0 failures (0 unexpected) in 0.117 seconds
+    BootstrapTests   6 tests, 0 failures
+    IPATests         9 tests, 0 failures
+    LocationTests    9 tests, 0 failures
+    PairingTests    13 tests, 0 failures
+    RepositoryTests  6 tests, 0 failures
+    SupportTests     7 tests, 0 failures
+    VersionTests     6 tests, 0 failures
+    ZipTests         7 tests, 0 failures
 ```
 
 Reproduzieren: `./test-core.sh`. Auf einem Mac mit Xcode genügt
@@ -89,6 +97,27 @@ Beide Bildschirme sind eingebaut und tun, was ohne Jailbreak möglich ist:
   Erzeugen kann die App keine; dafür bräuchte es eine Sitzung auf
   `/var/run/usbmuxd`, die der Sandbox nicht erlaubt. Der Host-Teil (JitterbugPair
   oder AltServer) bleibt draußen.
+
+## Sideload X (vierter Reiter)
+
+Drei Bildschirme: **Store** (HTTPS-Quellen, JSON-Prüfung, Download in die
+Bibliothek), **Import** (IPA wählen, einlesen, ablegen), **Meine Apps** (was in
+der Bibliothek liegt).
+
+Was wirklich läuft: `ZipArchive` liest das Central Directory selbst — kein
+Fremdpaket, dafür 200 Zeilen Parsing und Tests gegen handgebaute Archive.
+`IPA` sucht `Payload/<App>.app/Info.plist` (genau drei Pfadteile, damit ein
+verschachteltes Helper-Bundle nicht gewinnt) und liest Name, Bundle Identifier,
+Version und Build. `Repository` validiert das Quellen-JSON und verlangt HTTPS
+auch für jede Download-URL, nicht nur für die Quelle. Entpackt wird über Apples
+`Compression` mit `COMPRESSION_ZLIB`, das genau den headerlosen Deflate-Strom
+erwartet, den ZIP speichert.
+
+Was **nicht** läuft und im Reiter unter „Was diese App kann" steht:
+Signieren und Installieren. Ohne Zertifikat und Provisioning Profile gibt es
+keine Signatur, und iOS nimmt ein fremdes Bundle nur über installd/AFC mit
+Pairing-Datensatz an — beides ist für eine Sandbox-App nicht erreichbar. Eine
+geladene IPA bleibt dort liegen; sie startet nicht.
 
 ## Was der Lint nicht konnte, der Compiler schon
 

@@ -11,6 +11,9 @@ struct ContentView: View {
 
             PairingView()
                 .tabItem { Label("Pairing", systemImage: "link") }
+
+            SideloadView()
+                .tabItem { Label("Sideload", systemImage: "arrow.down.app") }
         }
     }
 }
