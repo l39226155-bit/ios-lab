@@ -117,7 +117,9 @@ final class JailbreakController: ObservableObject {
         log.append(LogLine(text: text, isError: isError))
     }
 
-    private static func hardwareIdentifier() -> String {
+    // `uname` touches no actor-isolated state, and the default argument above
+    // runs before self exists, so this must not inherit @MainActor.
+    nonisolated private static func hardwareIdentifier() -> String {
         var info = utsname()
         uname(&info)
         let machine = withUnsafePointer(to: &info.machine) { pointer in
