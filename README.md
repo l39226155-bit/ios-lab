@@ -45,7 +45,8 @@ Test Suite 'All tests' passed
 ```
 
 Reproduzieren: `./test-core.sh`. Auf einem Mac mit Xcode genügt
-`cd JailbreakCore && swift test`.
+`cd JailbreakCore && swift test`. Dieselben 19 Tests laufen im CI mit
+Xcode 26.6 auf macOS durch, bevor dort gebaut wird.
 
 `swift test` endet mit Exit 0, wenn ein Filter auf nichts passt. `./test-core.sh`
 und `tools/run-core-tests.sh` lesen deshalb die Zahl aus `Executed N tests` und
@@ -89,12 +90,28 @@ brew install xcodegen && ./build-ipa.sh     # macOS: build/JailbreakLab.ipa
 ./build-ipa.sh --selftest                   # überall: Packstufe prüfen
 ```
 
+Ohne eigenen Mac baut `.github/workflows/build-ipa.yml` sie auf einem
+github-gehosteten macOS-Runner (`macos-latest`, Xcode 26.6) und hängt sie als
+Artefakt `JailbreakLab-ipa` an den Lauf. `codemagic.yaml` macht dasselbe auf
+Codemagic, für den Fall, dass GitHub keine macOS-Runner zuteilt.
+
+Ergebnis des grünen Laufs `47516935855`:
+
+```
+Payload/JailbreakLab.app/Info.plist          923 B
+Payload/JailbreakLab.app/JailbreakLab    335.904 B   Mach-O 0xfeedfacf, arm64, MH_EXECUTE
+Payload/JailbreakLab.app/PkgInfo               8 B
+```
+
+`tools/pack_ipa.py verify` bestätigt Bundle `dev.local.jailbreaklab`, Executable
+`JailbreakLab`, `MinimumOSVersion 17.0`, `iPhoneOS`, `UIDeviceFamily [1]`.
+
 Installation auf einem **nicht** jailbroken Gerät braucht eine echte Signatur
 (AltStore/SideStore mit eigener Apple-ID). Unsigned startet nichts.
 
-**Nicht geprüft:** Das App-Target (`JailbreakLab/`) mit UIKit und SwiftUI wurde
-nie kompiliert — das braucht Xcode auf macOS. Nur das Package ist gebaut,
-getestet und ausgeführt.
+**Nicht geprüft:** Die App lief nie auf einem Gerät oder Simulator. Kompiliert
+und gepackt ist sie (siehe oben); wie sie sich auf iOS 27.2.1 verhält, ist aus
+dem Code abgeleitet, nicht beobachtet.
 
 ## Was du nach dem Sideload siehst
 
