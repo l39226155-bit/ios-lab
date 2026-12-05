@@ -75,6 +75,8 @@ Beide Bildschirme sind eingebaut und tun, was ohne Jailbreak möglich ist:
 - **Standort** — eine MapKit-Karte mit einer Nadel: ein Tipp auf die Karte
   setzt sie auf die getroffene Koordinate (`MapReader` + `convert(_:from:)`),
   sieben Voreinstellungen zentrieren die Karte, und die Felder bleiben synchron.
+  Fällt der Pin beim Tippen aus dem Ausschnitt, holt ihn die Karte nach 450 ms
+  ins Bild - entprellt, damit nicht jeder Tastendruck die Kamera zieht.
   Geprüft wird trotzdem (Bereich, NaN, `,` als Dezimaltrenner). Eine Position
   setzen können genau zwei Mechanismen: `com.apple.dt.simulatelocation` über das
   Developer Disk Image, das nur ein Host über usbmuxd anspricht, oder ein Tweak,

@@ -4,12 +4,17 @@ import MapKit
 import SwiftUI
 
 struct LocationView: View {
-    @State private var pin = CLLocationCoordinate2D(latitude: 52.5163, longitude: 13.3777)
+    private static let start = CLLocationCoordinate2D(latitude: 52.5163, longitude: 13.3777)
+    private static let startSpan = MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+
+    @State private var pin = LocationView.start
     @State private var camera: MapCameraPosition = .region(
-        MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 52.5163, longitude: 13.3777),
-            span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
-        )
+        MKCoordinateRegion(center: LocationView.start, span: LocationView.startSpan)
+    )
+    /// What the map currently shows. Updated when a gesture ends, not per frame,
+    /// so the check below never fights a camera animation.
+    @State private var visibleRegion: MKCoordinateRegion? = MKCoordinateRegion(
+        center: LocationView.start, span: LocationView.startSpan
     )
     @State private var latitudeText = "52.5163"
     @State private var longitudeText = "13.3777"
@@ -44,6 +49,9 @@ struct LocationView: View {
                         .mapStyle(.standard)
                         .frame(height: 260)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .onMapCameraChange(frequency: .onEnd) { context in
+                            visibleRegion = context.region
+                        }
                         .onTapGesture { position in
                             guard let location = proxy.convert(position, from: .local) else { return }
                             movePin(to: location)
@@ -136,6 +144,16 @@ struct LocationView: View {
                 }
             }
             .navigationTitle("Standort")
+            // Restarting the task on every keystroke is the debounce: the sleep
+            // is cancelled and begins again, so the map only moves once typing
+            // has settled. Without it a five-digit latitude would fire five
+            // camera animations while the user is still typing.
+            .task(id: coordinate?.description) {
+                guard let coordinate else { return }
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled else { return }
+                recenterIfOffscreen(coordinate)
+            }
         }
     }
 
@@ -147,12 +165,9 @@ struct LocationView: View {
         longitudeText = String(format: "%.6f", location.longitude)
         outcome = nil
         if recenter {
-            camera = .region(
-                MKCoordinateRegion(
-                    center: location,
-                    span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
-                )
-            )
+            withAnimation(.easeInOut(duration: 0.35)) {
+                camera = .region(MKCoordinateRegion(center: location, span: visibleSpan))
+            }
         }
     }
 
@@ -160,6 +175,29 @@ struct LocationView: View {
         guard let value = coordinate else { return }
         pin = CLLocationCoordinate2D(latitude: value.latitude, longitude: value.longitude)
         outcome = nil
+    }
+
+    /// Centres only when the pin would be invisible, so typing a coordinate
+    /// that is already on screen leaves the map alone.
+    private func recenterIfOffscreen(_ value: Coordinate) {
+        let target = CLLocationCoordinate2D(latitude: value.latitude, longitude: value.longitude)
+        guard !isVisible(target) else { return }
+        withAnimation(.easeInOut(duration: 0.4)) {
+            camera = .region(MKCoordinateRegion(center: target, span: visibleSpan))
+        }
+    }
+
+    private func isVisible(_ target: CLLocationCoordinate2D) -> Bool {
+        guard let region = visibleRegion else { return false }
+        let halfLatitude = abs(region.span.latitudeDelta) / 2
+        let halfLongitude = abs(region.span.longitudeDelta) / 2
+        return abs(target.latitude - region.center.latitude) <= halfLatitude
+            && abs(target.longitude - region.center.longitude) <= halfLongitude
+    }
+
+    /// Keeps the zoom the user chose; the recentre should move, not re-zoom.
+    private var visibleSpan: MKCoordinateSpan {
+        visibleRegion?.span ?? LocationView.startSpan
     }
 
     private func apply() {
