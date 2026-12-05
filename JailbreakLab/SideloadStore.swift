@@ -16,9 +16,12 @@ struct LibraryItem: Identifiable, Codable, Equatable {
     /// which is not "never expires" but "nothing signed it".
     var expiresAt: Date?
     var teamName: String?
-    /// Needed to answer "would iOS install this here?" before asking iOS.
+    /// Needed to answer "would iOS install this here?" before asking iOS, and
+    /// to prove the profile was issued for this bundle.
     var provisionedDevices: [String]?
     var provisionsAllDevices: Bool?
+    var applicationIdentifier: String?
+    var teamIdentifier: String?
     /// nil in a library file written before the profile was read at all, so an
     /// older entry gets checked once instead of showing a wrong badge forever.
     var signatureChecked: Bool?
@@ -34,13 +37,20 @@ struct LibraryItem: Identifiable, Codable, Equatable {
         return ProvisioningProfile(
             expirationDate: expiresAt,
             teamName: teamName,
+            teamIdentifier: teamIdentifier,
             provisionedDevices: provisionedDevices,
-            provisionsAllDevices: provisionsAllDevices ?? false
+            provisionsAllDevices: provisionsAllDevices ?? false,
+            applicationIdentifier: applicationIdentifier
         )
     }
 
     func installVerdict(udid: String?, now: Date = Date()) -> InstallVerdict {
-        Install.verdict(profile: provisionedProfile, udid: udid, now: now)
+        Install.verdict(
+            profile: provisionedProfile,
+            bundleIdentifier: bundleIdentifier,
+            udid: udid,
+            now: now
+        )
     }
 }
 
@@ -220,6 +230,8 @@ final class SideloadStore: ObservableObject {
             teamName: inspection.signature?.teamName,
             provisionedDevices: inspection.signature?.provisionedDevices,
             provisionsAllDevices: inspection.signature?.provisionsAllDevices,
+            applicationIdentifier: inspection.signature?.applicationIdentifier,
+            teamIdentifier: inspection.signature?.teamIdentifier,
             signatureChecked: true
         )
     }
@@ -245,6 +257,8 @@ final class SideloadStore: ObservableObject {
             library[index].teamName = inspection.signature?.teamName
             library[index].provisionedDevices = inspection.signature?.provisionedDevices
             library[index].provisionsAllDevices = inspection.signature?.provisionsAllDevices
+            library[index].applicationIdentifier = inspection.signature?.applicationIdentifier
+            library[index].teamIdentifier = inspection.signature?.teamIdentifier
             library[index].signatureChecked = true
             changed = true
         }

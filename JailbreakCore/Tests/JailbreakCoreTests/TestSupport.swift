@@ -106,11 +106,27 @@ func makeStoredZip(_ files: [(String, Data)]) -> Data {
 func makeProvisioningProfile(
     expiration: Date?,
     name: String = "Profil",
-    team: String = "Team"
+    team: String = "Team",
+    teamIdentifier: String? = nil,
+    appIdentifier: String? = nil,
+    devices: [String]? = nil,
+    allDevices: Bool = false
 ) -> Data {
     var dictionary: [String: Any] = ["Name": name, "TeamName": team]
     if let expiration {
         dictionary["ExpirationDate"] = expiration
+    }
+    if let teamIdentifier {
+        dictionary["TeamIdentifier"] = [teamIdentifier]
+    }
+    if let appIdentifier {
+        dictionary["Entitlements"] = ["application-identifier": appIdentifier]
+    }
+    if let devices {
+        dictionary["ProvisionedDevices"] = devices
+    }
+    if allDevices {
+        dictionary["ProvisionsAllDevices"] = true
     }
     return try! PropertyListSerialization.data(
         fromPropertyList: dictionary, format: .xml, options: 0

@@ -205,7 +205,7 @@ struct SideloadView: View {
             CapabilityRow(
                 title: "Fertige IPA installieren (itms-services)",
                 works: true,
-                detail: "Profil, Ablauf und UDID werden vorher geprüft; die Dateien liefert die App über 127.0.0.1 aus. Ob iOS Loopback-Manifeste annimmt, ist nicht garantiert."
+                detail: "Profil, Ablauf, Zuordnung zur Bundle ID und UDID werden vorher geprüft; die Dateien liefert die App über 127.0.0.1 aus. Ob iOS Loopback-Manifeste annimmt, ist nicht garantiert."
             )
             CapabilityRow(
                 title: "Signieren mit Apple-ID",

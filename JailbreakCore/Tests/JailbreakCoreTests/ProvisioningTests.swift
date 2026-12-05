@@ -31,6 +31,27 @@ final class ProvisioningTests: XCTestCase {
         XCTAssertEqual(profile.expirationDate, expiration)
     }
 
+    func testEntitlementsAndDeviceListAreParsed() throws {
+        let payload = makeProvisioningProfile(
+            expiration: expiration,
+            teamIdentifier: "ABCDE12345",
+            appIdentifier: "ABCDE12345.dev.local.lab",
+            devices: ["00008030001a2c3d4e5f6071"]
+        )
+        let profile = try XCTUnwrap(Provisioning.profile(from: wrapInCMSEnvelope(payload)))
+        XCTAssertEqual(profile.teamIdentifier, "ABCDE12345")
+        XCTAssertEqual(profile.applicationIdentifier, "ABCDE12345.dev.local.lab")
+        XCTAssertEqual(profile.provisionedDevices, ["00008030001a2c3d4e5f6071"])
+        XCTAssertFalse(profile.provisionsAllDevices)
+    }
+
+    func testMissingDeviceKeysStayNilRatherThanEmpty() throws {
+        let profile = try XCTUnwrap(Provisioning.profile(from: makeProvisioningProfile(expiration: expiration)))
+        XCTAssertNil(profile.provisionedDevices)
+        XCTAssertNil(profile.applicationIdentifier)
+        XCTAssertNil(profile.teamIdentifier)
+    }
+
     func testProfileWithoutExpirationDateIsRejected() {
         let payload = makeProvisioningProfile(expiration: nil)
         XCTAssertNil(Provisioning.profile(from: payload))

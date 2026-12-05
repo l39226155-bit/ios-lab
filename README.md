@@ -147,9 +147,11 @@ aus der Zeit vor dieser Änderung werden beim Start einmal nachgelesen.
 
 Ein Eintrag in der Bibliothek ist antippbar: der Dialog fragt die UDID ab und
 sagt vorher, ob ein Install überhaupt möglich ist. `Install.verdict` prüft in
-dieser Reihenfolge: Profil vorhanden, Profil nicht abgelaufen, Gerät zugelassen
-(`ProvisionedDevices` oder `ProvisionsAllDevices`). Erst bei `ready` wird der
-Knopf aktiv — eine IPA, deren Profil das Gerät nicht nennt, lehnt iOS ohnehin ab,
+dieser Reihenfolge: Profil vorhanden, Profil nicht abgelaufen,
+`application-identifier` gehört zur Bundle ID (Wildcards wie `dev.local.*`
+zählen, `dev.loc*` nicht), `TeamIdentifier` stimmt mit dem Team aus dem
+Identifier überein, Gerät zugelassen (`ProvisionedDevices` oder
+`ProvisionsAllDevices`). Erst bei `ready` wird der Knopf aktiv — eine IPA, deren Profil das Gerät nicht nennt, lehnt iOS ohnehin ab,
 und davor steht es hier im Klartext.
 
 Der Install selbst geht über `itms-services://?action=download-manifest`. Weil

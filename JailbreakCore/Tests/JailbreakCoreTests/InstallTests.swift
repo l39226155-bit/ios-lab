@@ -6,18 +6,36 @@ final class InstallTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let device = "00008030-001A2C3D4E5F6071"
     private let other = "00008110-000E1F2A3B4C5D6E"
+    private let bundle = "dev.local.lab"
 
     private func profile(
         devices: [String]? = ["00008030001a2c3d4e5f6071"],
         allDevices: Bool = false,
-        expiresIn days: Double = 7
+        expiresIn days: Double = 7,
+        appIdentifier: String? = "ABCDE12345.dev.local.lab",
+        teamIdentifier: String? = "ABCDE12345"
     ) -> ProvisioningProfile {
         ProvisioningProfile(
             expirationDate: now.addingTimeInterval(days * 86_400),
             name: "Profil",
             teamName: "Team",
+            teamIdentifier: teamIdentifier,
             provisionedDevices: devices,
-            provisionsAllDevices: allDevices
+            provisionsAllDevices: allDevices,
+            applicationIdentifier: appIdentifier
+        )
+    }
+
+    private func verdict(
+        _ profile: ProvisioningProfile?,
+        udid: String? = nil,
+        bundle: String? = nil
+    ) -> InstallVerdict {
+        Install.verdict(
+            profile: profile,
+            bundleIdentifier: bundle ?? self.bundle,
+            udid: udid ?? device,
+            now: now
         )
     }
 
@@ -33,66 +51,124 @@ final class InstallTests: XCTestCase {
         XCTAssertEqual(Install.normalizeUDID(" 00008030001a2c3d4e5f6071 "), "00008030001A2C3D4E5F6071")
         XCTAssertEqual(Install.normalizeUDID("00008030-001A-2C3D-4E5F-6071"), "00008030001A2C3D4E5F6071")
         XCTAssertNil(Install.normalizeUDID(""))
-        XCTAssertNil(Install.normalizeUDID("00008030001a2c3d4e5f607"))      // 39 digits
-        XCTAssertNil(Install.normalizeUDID("00008030001a2c3d4e5f60711"))     // 41 digits
+        XCTAssertNil(Install.normalizeUDID("00008030001a2c3d4e5f607"))      // 23 digits
+        XCTAssertNil(Install.normalizeUDID("00008030001a2c3d4e5f60711"))     // 25 digits
         XCTAssertNil(Install.normalizeUDID("00008030001a2c3d4e5f60zz"))      // not hex
     }
 
     // MARK: - Verdict
 
     func testRegisteredDeviceIsReady() {
-        let verdict = Install.verdict(profile: profile(), udid: device, now: now)
-        XCTAssertEqual(verdict, .ready)
-        XCTAssertTrue(verdict.isReady)
+        XCTAssertEqual(verdict(profile()), .ready)
+        XCTAssertTrue(verdict(profile()).isReady)
     }
 
     func testLowercaseUDIDFromCopyPasteStillMatches() {
-        XCTAssertEqual(
-            Install.verdict(profile: profile(), udid: device.lowercased(), now: now), .ready
-        )
+        XCTAssertEqual(verdict(profile(), udid: device.lowercased()), .ready)
     }
 
     func testForeignDeviceIsRefusedBeforeInstalling() {
         XCTAssertEqual(
-            Install.verdict(profile: profile(), udid: other, now: now),
+            verdict(profile(), udid: other),
             .deviceNotRegistered(udid: "00008110000E1F2A3B4C5D6E", registered: 1)
         )
     }
 
     func testMissingUDIDIsNotTreatedAsMatch() {
-        guard case .deviceNotRegistered = Install.verdict(profile: profile(), udid: nil, now: now) else {
+        guard case .deviceNotRegistered = verdict(profile(), udid: "") else {
             return XCTFail("ohne UDID darf nichts als installierbar gelten")
         }
-        guard case .deviceNotRegistered = Install.verdict(profile: profile(), udid: "unsinn", now: now) else {
+        guard case .deviceNotRegistered = verdict(profile(), udid: "unsinn") else {
             return XCTFail("unbrauchbare UDID darf nichts freischalten")
         }
     }
 
     func testExpiredProfileWinsOverRegistration() {
-        XCTAssertEqual(
-            Install.verdict(profile: profile(expiresIn: -1), udid: device, now: now), .expired
-        )
+        XCTAssertEqual(verdict(profile(expiresIn: -1)), .expired)
     }
 
     func testEnterpriseProfileNeedsNoDeviceList() {
         XCTAssertEqual(
-            Install.verdict(profile: profile(devices: nil, allDevices: true), udid: nil, now: now),
-            .ready
+            verdict(profile(devices: nil, allDevices: true), udid: ""), .ready
         )
     }
 
     func testProfileWithoutDevicesCannotBeInstalled() {
-        XCTAssertEqual(
-            Install.verdict(profile: profile(devices: nil), udid: device, now: now), .noDeviceList
-        )
-        XCTAssertEqual(
-            Install.verdict(profile: profile(devices: []), udid: device, now: now), .noDeviceList
-        )
+        XCTAssertEqual(verdict(profile(devices: nil)), .noDeviceList)
+        XCTAssertEqual(verdict(profile(devices: [])), .noDeviceList)
     }
 
     func testUnsignedIPAVerdictExplainsItself() {
-        XCTAssertEqual(Install.verdict(profile: nil, udid: device, now: now), .unsigned)
+        XCTAssertEqual(verdict(nil), .unsigned)
+        XCTAssertEqual(Install.verdict(profile: nil, bundleIdentifier: bundle, udid: device, now: now), .unsigned)
         XCTAssertTrue(InstallVerdict.unsigned.description.contains("kein Signaturprofil"))
+    }
+
+    // MARK: - Does the profile belong to this app?
+
+    func testProfileForThisBundleIsAccepted() throws {
+        let parts = try XCTUnwrap(Install.splitAppIdentifier("ABCDE12345.dev.local.lab"))
+        XCTAssertEqual(parts.team, "ABCDE12345")
+        XCTAssertEqual(parts.bundle, "dev.local.lab")
+        XCTAssertFalse(parts.team.contains("."), "Team-Anteil darf beim ersten Punkt enden")
+        XCTAssertEqual(verdict(profile()), .ready)
+    }
+
+    func testProfileForAnotherAppIsRefused() {
+        let foreign = profile(appIdentifier: "ABCDE12345.com.other.app")
+        XCTAssertEqual(
+            verdict(foreign),
+            .profileMismatch(appIdentifier: "ABCDE12345.com.other.app", bundleIdentifier: bundle)
+        )
+        XCTAssertFalse(verdict(foreign).isReady)
+    }
+
+    func testWildcardProfileCoversMatchingBundleOnly() {
+        XCTAssertEqual(verdict(profile(appIdentifier: "ABCDE12345.dev.local.*")), .ready)
+        // One star stands for every remaining component, so a deeper bundle is
+        // still covered - but a different top label is not.
+        XCTAssertEqual(verdict(profile(appIdentifier: "ABCDE12345.dev.*"), bundle: "dev.other.app"), .ready)
+        XCTAssertEqual(
+            verdict(profile(appIdentifier: "ABCDE12345.dev.*"), bundle: "prod.other.app"),
+            .profileMismatch(appIdentifier: "ABCDE12345.dev.*", bundleIdentifier: "prod.other.app")
+        )
+        // A wildcard must stop at a label boundary, not match mid-word.
+        XCTAssertEqual(
+            verdict(profile(appIdentifier: "ABCDE12345.dev.loc*"), bundle: "dev.local.lab"),
+            .profileMismatch(appIdentifier: "ABCDE12345.dev.loc*", bundleIdentifier: "dev.local.lab")
+        )
+        XCTAssertEqual(verdict(profile(appIdentifier: "ABCDE12345.*")), .ready)
+    }
+
+    func testTeamIdentifierMustAgreeWithTheAppIdentifier() {
+        XCTAssertEqual(
+            verdict(profile(teamIdentifier: "ZZZZZ99999")),
+            .teamMismatch(applicationTeam: "ABCDE12345", profileTeam: "ZZZZZ99999")
+        )
+    }
+
+    func testMissingApplicationIdentifierIsIncompleteNotReady() {
+        XCTAssertEqual(verdict(profile(appIdentifier: nil)), .profileIncomplete)
+        XCTAssertEqual(verdict(profile(appIdentifier: "")), .profileIncomplete)
+        XCTAssertEqual(verdict(profile(appIdentifier: "ABCDE12345")), .profileIncomplete)
+        XCTAssertEqual(verdict(profile(appIdentifier: ".dev.local.lab")), .profileIncomplete)
+    }
+
+    func testBundleCheckRunsBeforeDeviceCheck() {
+        // Wrong app and unregistered device: the mismatch must be what is shown.
+        XCTAssertEqual(
+            verdict(profile(appIdentifier: "ABCDE12345.com.other.app"), udid: other),
+            .profileMismatch(appIdentifier: "ABCDE12345.com.other.app", bundleIdentifier: bundle)
+        )
+    }
+
+    func testCoversIsAPlainPrefixRuleOnLabels() {
+        XCTAssertTrue(Install.covers(covered: "dev.local.lab", bundleIdentifier: "dev.local.lab"))
+        XCTAssertTrue(Install.covers(covered: "dev.local.*", bundleIdentifier: "dev.local.lab"))
+        XCTAssertTrue(Install.covers(covered: "*", bundleIdentifier: "anything.at.all"))
+        XCTAssertFalse(Install.covers(covered: "dev.local.la", bundleIdentifier: "dev.local.lab"))
+        XCTAssertFalse(Install.covers(covered: "dev.*", bundleIdentifier: "devother.app"))
+        XCTAssertFalse(Install.covers(covered: ".*", bundleIdentifier: "dev.local.lab"))
     }
 
     // MARK: - Manifest

@@ -7,6 +7,14 @@ public enum InstallVerdict: Equatable, Sendable {
     /// No provisioning profile in the .ipa.
     case unsigned
     case expired
+    /// The profile has no `application-identifier`, so nothing ties it to a
+    /// bundle at all.
+    case profileIncomplete
+    /// A profile for another app, or a wildcard that does not cover this one.
+    case profileMismatch(appIdentifier: String, bundleIdentifier: String)
+    /// The profile contradicts itself: the identifier's team is not the
+    /// `TeamIdentifier` Apple wrote next to it.
+    case teamMismatch(applicationTeam: String, profileTeam: String)
     /// A profile with neither a device list nor ProvisionsAllDevices - the
     /// App Store distribution shape, which cannot be installed this way.
     case noDeviceList
@@ -17,11 +25,17 @@ public enum InstallVerdict: Equatable, Sendable {
     public var description: String {
         switch self {
         case .ready:
-            return "Gerät steht im Profil, Signatur gilt. iOS kann das annehmen."
+            return "Profil gehört zu dieser App, Gerät steht drin, Signatur gilt. iOS kann das annehmen."
         case .unsigned:
             return "Die IPA hat kein Signaturprofil. Ohne Profil lehnt iOS die Installation grundsätzlich ab."
         case .expired:
             return "Das Signaturprofil ist abgelaufen."
+        case .profileIncomplete:
+            return "Im Profil fehlt application-identifier. Damit ist nicht belegt, dass es zu dieser App gehört."
+        case .profileMismatch(let appIdentifier, let bundleIdentifier):
+            return "Das Profil gilt für \(appIdentifier), die IPA ist \(bundleIdentifier). iOS lehnt das ab."
+        case .teamMismatch(let applicationTeam, let profileTeam):
+            return "Das Profil widerspricht sich: application-identifier nennt Team \(applicationTeam), TeamIdentifier nennt \(profileTeam)."
         case .noDeviceList:
             return "Das Profil nennt keine Geräte. Dieser Weg braucht ein Entwicklerprofil mit der UDID dieses Geräts."
         case .deviceNotRegistered(_, let registered):
@@ -41,13 +55,51 @@ public enum Install {
         return stripped.uppercased()
     }
 
+    /// `application-identifier` is `<TEAMID>.<bundle id>`. Team IDs never contain
+    /// a dot, so the first dot is the separator even though the bundle part has
+    /// several.
+    public static func splitAppIdentifier(_ text: String) -> (team: String, bundle: String)? {
+        guard let dot = text.firstIndex(of: ".") else { return nil }
+        let head = String(text[..<dot])
+        let tail = String(text[text.index(after: dot)...])
+        guard !head.isEmpty, !tail.isEmpty else { return nil }
+        return (head, tail)
+    }
+
+    /// The bundle part of a profile identifier may be a wildcard: `dev.local.*`
+    /// covers `dev.local.lab`, and a lone `*` covers everything.
+    public static func covers(covered: String, bundleIdentifier: String) -> Bool {
+        if covered == bundleIdentifier { return true }
+        if covered == "*" { return true }
+        guard covered.hasSuffix(".*") else { return false }
+        let prefix = String(covered.dropLast(2))
+        return !prefix.isEmpty && bundleIdentifier.hasPrefix(prefix + ".")
+    }
+
     public static func verdict(
         profile: ProvisioningProfile?,
+        bundleIdentifier: String,
         udid: String?,
         now: Date
     ) -> InstallVerdict {
         guard let profile else { return .unsigned }
         guard profile.expirationDate > now else { return .expired }
+
+        guard let appIdentifier = profile.applicationIdentifier,
+              let parts = splitAppIdentifier(appIdentifier) else {
+            return .profileIncomplete
+        }
+        if let profileTeam = profile.teamIdentifier,
+           !profileTeam.isEmpty,
+           profileTeam != parts.team {
+            return .teamMismatch(applicationTeam: parts.team, profileTeam: profileTeam)
+        }
+        guard covers(covered: parts.bundle, bundleIdentifier: bundleIdentifier) else {
+            return .profileMismatch(
+                appIdentifier: appIdentifier, bundleIdentifier: bundleIdentifier
+            )
+        }
+
         if profile.provisionsAllDevices { return .ready }
         guard let devices = profile.provisionedDevices, !devices.isEmpty else {
             return .noDeviceList
