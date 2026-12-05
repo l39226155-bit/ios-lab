@@ -161,8 +161,14 @@ Der Install selbst geht über `itms-services://?action=download-manifest`. Weil
 eine Sandbox-App nichts von außen erreichbar hosten kann, startet sie einen
 `NWListener` auf `127.0.0.1` mit zufälligem Port und liefert dort
 `/manifest.plist` und `/app.ipa` aus; das Manifest wird mit
-`PropertyListSerialization` gebaut und gegen die z_ipa_ geprüft
+`PropertyListSerialization` gebaut und im Test gegen seine Form geprüft
 (Bundle Identifier, Bundle-Version, `software-package`-Asset).
+
+Die IPA liegt dabei nicht im Speicher: der Server liest sie in 256-KB-Blöcken
+aus der Datei und schickt den nächsten erst, wenn der vorige an den Transport
+übergeben ist. Danach wird der Strom halb geschlossen (`isComplete: true`) und
+auf das Schließen durch den Client gewartet — ein `cancel()` direkt nach dem
+letzten Block könnte den Rest verwerfen und iOS eine abgeschnittene IPA geben.
 
 **Grenze, die ich nicht überschreiten kann:** Ob iOS ein Manifest von `127.0.0.1`
 annimmt, ist nicht dokumentiert und auf diesem Rechner nicht überprüfbar. Der

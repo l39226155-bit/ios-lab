@@ -8,30 +8,59 @@ import UIKit
 /// `itms-services` needs an http(s) URL for its manifest, and a sandboxed app
 /// has no host to put files on, so the URLs point at the app's own listener on
 /// 127.0.0.1. Nothing leaves the device.
+///
+/// The manifest is a few hundred bytes and stays in memory. The .ipa does not:
+/// it is read from disk one chunk at a time, and the next chunk is only read
+/// after the previous one has been handed to the connection, so a 300 MB file
+/// costs a 256 KB buffer and not 300 MB.
 final class OTAServer {
     enum ServerError: Error, CustomStringConvertible {
         case noPort
         case cancelled
+        case missingFile
 
         var description: String {
             switch self {
             case .noPort: return "Der lokale Server hat keinen Port bekommen."
             case .cancelled: return "Der lokale Server wurde beendet."
+            case .missingFile: return "Die IPA liegt nicht mehr im App-Ordner."
             }
         }
     }
 
+    private struct Payload {
+        let head: String
+        let body: Body
+    }
+
+    private enum Body {
+        case data(Data)
+        case file(URL)
+    }
+
+    /// Big enough that syscall overhead disappears, small enough that the peak
+    /// does not depend on the size of the app being installed.
+    private static let chunkSize = 256 * 1024
+
     private let queue = DispatchQueue(label: "dev.local.jailbreaklab.ota")
     private var listener: NWListener?
-    private var payloads: [String: (head: String, body: Data)] = [:]
+    private var payloads: [String: Payload] = [:]
     private(set) var port: UInt16?
 
-    /// Starts the listener and publishes the .ipa. The manifest needs the port
-    /// in its asset URL, so it is attached afterwards via `setManifest(_:)`.
-    func start(ipa: Data) async throws -> UInt16 {
+    /// Starts the listener and publishes the .ipa from its file. The manifest
+    /// needs the port in its asset URL, so it is attached afterwards via
+    /// `setManifest(_:)`.
+    func start(ipa: URL) async throws -> UInt16 {
         if let port { return port }
 
-        payloads["/app.ipa"] = (OTAServer.head(type: "application/octet-stream", length: ipa.count), ipa)
+        guard let values = try? ipa.resourceValues(forKeys: [.fileSizeKey]),
+              let size = values.fileSize else {
+            throw ServerError.missingFile
+        }
+        payloads["/app.ipa"] = Payload(
+            head: OTAServer.head(type: "application/octet-stream", length: size),
+            body: .file(ipa)
+        )
 
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
@@ -76,7 +105,10 @@ final class OTAServer {
     }
 
     func setManifest(_ data: Data) {
-        payloads["/manifest.plist"] = (OTAServer.head(type: "application/xml", length: data.count), data)
+        payloads["/manifest.plist"] = Payload(
+            head: OTAServer.head(type: "application/xml", length: data.count),
+            body: .data(data)
+        )
     }
 
     func stop() {
@@ -95,24 +127,104 @@ final class OTAServer {
                 connection.cancel()
                 return
             }
-            let path = OTAServer.requestPath(String(decoding: data, as: UTF8.self))
-            let (head, body) = self.payloads[path]
-                ?? ("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", Data())
-            var response = Data(head.utf8)
-            response.append(body)
-            connection.send(content: response, completion: .contentProcessed { _ in
-                connection.cancel()
+            let request = OTAServer.requestLine(String(decoding: data, as: UTF8.self))
+            guard let payload = self.payloads[request.path] else {
+                self.send(
+                    Payload(head: OTAServer.notFound, body: .data(Data())),
+                    on: connection
+                )
+                return
+            }
+            if request.method == "HEAD" {
+                // Headers only: Content-Length stays the real size, so a client
+                // that asks first still learns how big the file is.
+                self.send(Payload(head: payload.head, body: .data(Data())), on: connection)
+            } else {
+                self.send(payload, on: connection)
+            }
+        }
+    }
+
+    private func send(_ payload: Payload, on connection: NWConnection) {
+        switch payload.body {
+        case .data(let data):
+            var response = Data(payload.head.utf8)
+            response.append(data)
+            connection.send(content: response, completion: .contentProcessed { [weak self] error in
+                guard error == nil, let self else {
+                    connection.cancel()
+                    return
+                }
+                self.finish(connection)
+            })
+        case .file(let url):
+            connection.send(content: Data(payload.head.utf8), completion: .contentProcessed { [weak self] error in
+                guard error == nil, let self else {
+                    connection.cancel()
+                    return
+                }
+                self.stream(url, on: connection)
             })
         }
     }
 
-    static func requestPath(_ request: String) -> String {
+    /// Half-closes the stream instead of tearing it down: `cancel()` straight
+    /// after the last send can drop whatever the transport still holds, which
+    /// would hand iOS a truncated .ipa.
+    private func finish(_ connection: NWConnection) {
+        connection.send(
+            content: nil,
+            contentContext: .defaultMessage,
+            isComplete: true
+        ) { _ in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
+                connection.cancel()
+            }
+            // If the peer never closes, the socket is not left dangling.
+            self.queue.asyncAfter(deadline: .now() + 30) { connection.cancel() }
+        }
+    }
+
+    /// One chunk in flight at a time. Waiting for `.contentProcessed` is what
+    /// keeps this bounded: without it the whole file would be queued into the
+    /// connection, which is the memory blow-up this replaced.
+    private func stream(_ url: URL, on connection: NWConnection) {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            connection.cancel()
+            return
+        }
+
+        func sendNext() {
+            let chunk = try? handle.read(upToCount: OTAServer.chunkSize)
+            guard let data = chunk ?? nil, !data.isEmpty else {
+                try? handle.close()
+                self.finish(connection)
+                return
+            }
+            connection.send(content: data, completion: .contentProcessed { [weak self] error in
+                guard error == nil, let self else {
+                    try? handle.close()
+                    connection.cancel()
+                    return
+                }
+                self.queue.async { sendNext() }
+            })
+        }
+
+        sendNext()
+    }
+
+    static func requestLine(_ request: String) -> (method: String, path: String) {
         let line = request.split(separator: "\r\n", maxSplits: 1).first.map(String.init) ?? request
         let parts = line.split(separator: " ")
-        guard parts.count >= 2 else { return "" }
+        guard parts.count >= 2 else { return ("GET", "") }
         let target = String(parts[1])
-        return target.split(separator: "?").first.map(String.init) ?? target
+        let path = target.split(separator: "?").first.map(String.init) ?? target
+        return (String(parts[0]).uppercased(), path)
     }
+
+    private static let notFound =
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 
     private static func head(type: String, length: Int) -> String {
         "HTTP/1.1 200 OK\r\n"
@@ -143,8 +255,9 @@ final class InstallController: ObservableObject {
         defer { isWorking = false }
 
         do {
-            let ipa = try Data(contentsOf: fileURL, options: .mappedIfSafe)
-            let port = try await server.start(ipa: ipa)
+            // Only the size is touched here; the bytes stay in the file and are
+            // streamed to the connection on demand.
+            let port = try await server.start(ipa: fileURL)
 
             guard let ipaURL = URL(string: "http://127.0.0.1:\(port)/app.ipa"),
                   let manifest = OTAManifest.make(
