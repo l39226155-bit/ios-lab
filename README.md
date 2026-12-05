@@ -72,8 +72,10 @@ mitzählen, und dass die Fenster disjunkt und aufsteigend sind.
 
 Beide Bildschirme sind eingebaut und tun, was ohne Jailbreak möglich ist:
 
-- **Standort** — Koordinaten werden geprüft (Bereich, NaN, `,`/`;`/Leerzeichen
-  als Trenner), sieben Voreinstellungen, Handeingabe, „Anwenden". Eine Position
+- **Standort** — eine MapKit-Karte mit einer Nadel: ein Tipp auf die Karte
+  setzt sie auf die getroffene Koordinate (`MapReader` + `convert(_:from:)`),
+  sieben Voreinstellungen zentrieren die Karte, und die Felder bleiben synchron.
+  Geprüft wird trotzdem (Bereich, NaN, `,` als Dezimaltrenner). Eine Position
   setzen können genau zwei Mechanismen: `com.apple.dt.simulatelocation` über das
   Developer Disk Image, das nur ein Host über usbmuxd anspricht, oder ein Tweak,
   der `CLLocationManager` patcht. Keiner der beiden ist hier vorhanden, und der
