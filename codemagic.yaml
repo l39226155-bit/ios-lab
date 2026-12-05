@@ -1,0 +1,33 @@
+# Builds build/JailbreakLab.ipa on Codemagic's macOS machines.
+# Free plan: 500 macOS minutes per month, no credit card. Same steps as
+# .github/workflows/build-ipa.yml, which never received a macOS runner here.
+
+workflows:
+  ios-ipa:
+    name: JailbreakLab IPA
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        APP_NAME: JailbreakLab
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Show toolchain
+        script: xcodebuild -version
+
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Run core tests
+        script: ./test-core.sh
+
+      - name: Build and package IPA
+        script: ./build-ipa.sh
+
+    artifacts:
+      - build/*.ipa
