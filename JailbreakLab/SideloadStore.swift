@@ -12,6 +12,17 @@ struct LibraryItem: Identifiable, Codable, Equatable {
     let build: String
     let bytes: Int
     let importedAt: Date
+    /// From `embedded.mobileprovision`. nil means the file carries no profile,
+    /// which is not "never expires" but "nothing signed it".
+    var expiresAt: Date?
+    var teamName: String?
+    /// nil in a library file written before the profile was read at all, so an
+    /// older entry gets checked once instead of showing a wrong badge forever.
+    var signatureChecked: Bool?
+
+    var licenseState: LicenseState {
+        License.state(until: expiresAt, now: Date())
+    }
 }
 
 struct SourceRecord: Identifiable, Codable, Equatable {
@@ -41,8 +52,15 @@ final class SideloadStore: ObservableObject {
     private var libraryIndex: URL { documents.appendingPathComponent("library.json") }
     private var sourceIndex: URL { documents.appendingPathComponent("sources.json") }
 
+    /// What an .ipa says about itself, plus what signed it.
+    private struct Inspection {
+        let metadata: IPAMetadata
+        let signature: ProvisioningProfile?
+    }
+
     init() {
         load()
+        Task { await checkMissingSignatures() }
     }
 
     // MARK: - Import
@@ -59,29 +77,19 @@ final class SideloadStore: ObservableObject {
 
         do {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            switch metadata(for: data) {
+            switch inspect(data) {
             case .failure(let problem):
                 report(problem.description, isError: true)
-            case .success(let metadata):
+            case .success(let inspection):
                 try fileManager.createDirectory(
                     at: libraryDirectory, withIntermediateDirectories: true
                 )
                 let destination = libraryDirectory.appendingPathComponent(uniqueName(for: url.lastPathComponent))
                 try data.write(to: destination, options: .atomic)
 
-                let item = LibraryItem(
-                    id: UUID(),
-                    fileName: destination.lastPathComponent,
-                    name: metadata.name,
-                    bundleIdentifier: metadata.bundleIdentifier,
-                    version: metadata.version,
-                    build: metadata.build,
-                    bytes: metadata.bytes,
-                    importedAt: Date()
-                )
-                library.append(item)
+                library.append(item(fileName: destination.lastPathComponent, inspection: inspection, bytes: data.count))
                 save()
-                report("\(item.name) \(item.version) importiert.", isError: false)
+                report("\(inspection.metadata.name) \(inspection.metadata.version) importiert.", isError: false)
             }
         } catch {
             report("Datei nicht lesbar: \(error.localizedDescription)", isError: true)
@@ -159,29 +167,18 @@ final class SideloadStore: ObservableObject {
                 report("HTTP \(http.statusCode) für \(app.downloadURL.absoluteString)", isError: true)
                 return
             }
-            switch metadata(for: data) {
+            switch inspect(data) {
             case .failure(let problem):
                 report("\(app.name): \(problem.description)", isError: true)
-            case .success(let metadata):
+            case .success(let inspection):
                 try fileManager.createDirectory(
                     at: libraryDirectory, withIntermediateDirectories: true
                 )
-                let name = uniqueName(for: "\(metadata.name)-\(metadata.version).ipa")
+                let name = uniqueName(for: "\(inspection.metadata.name)-\(inspection.metadata.version).ipa")
                 try data.write(to: libraryDirectory.appendingPathComponent(name), options: .atomic)
-                library.append(
-                    LibraryItem(
-                        id: UUID(),
-                        fileName: name,
-                        name: metadata.name,
-                        bundleIdentifier: metadata.bundleIdentifier,
-                        version: metadata.version,
-                        build: metadata.build,
-                        bytes: data.count,
-                        importedAt: Date()
-                    )
-                )
+                library.append(item(fileName: name, inspection: inspection, bytes: data.count))
                 save()
-                report("\(metadata.name) \(metadata.version) geladen.", isError: false)
+                report("\(inspection.metadata.name) \(inspection.metadata.version) geladen.", isError: false)
             }
         } catch {
             report("Download fehlgeschlagen: \(error.localizedDescription)", isError: true)
@@ -189,6 +186,43 @@ final class SideloadStore: ObservableObject {
     }
 
     // MARK: - Internals
+
+    private func item(fileName: String, inspection: Inspection, bytes: Int) -> LibraryItem {
+        LibraryItem(
+            id: UUID(),
+            fileName: fileName,
+            name: inspection.metadata.name,
+            bundleIdentifier: inspection.metadata.bundleIdentifier,
+            version: inspection.metadata.version,
+            build: inspection.metadata.build,
+            bytes: bytes,
+            importedAt: Date(),
+            expiresAt: inspection.signature?.expirationDate,
+            teamName: inspection.signature?.teamName,
+            signatureChecked: true
+        )
+    }
+
+    /// Reads the profile out of an already stored file. Entries from before the
+    /// profile was read at all are checked once, so a signed .ipa never keeps a
+    /// wrong UNSIGNIERT badge.
+    private func checkMissingSignatures() async {
+        var changed = false
+        for index in library.indices where library[index].signatureChecked != true {
+            let url = libraryDirectory.appendingPathComponent(library[index].fileName)
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  case .success(let inspection) = inspect(data) else {
+                library[index].signatureChecked = true
+                changed = true
+                continue
+            }
+            library[index].expiresAt = inspection.signature?.expirationDate
+            library[index].teamName = inspection.signature?.teamName
+            library[index].signatureChecked = true
+            changed = true
+        }
+        if changed { save() }
+    }
 
     private func fetchSource(_ urlString: String) async -> Result<RepositorySource, RepositoryProblem> {
         guard let url = URL(string: urlString) else { return .failure(.notHTTPS(urlString)) }
@@ -203,11 +237,19 @@ final class SideloadStore: ObservableObject {
         }
     }
 
-    private func metadata(for data: Data) -> Result<IPAMetadata, IPAProblem> {
+    private func inspect(_ data: Data) -> Result<Inspection, IPAProblem> {
         do {
             let archive = try ZipArchive(data: data)
-            return IPA.read(archive, bytes: data.count) { compressed, size in
+            let inflate: (Data, Int) -> Data? = { compressed, size in
                 Inflate.rawDeflate(compressed, expectedSize: size)
+            }
+            switch IPA.read(archive, bytes: data.count, inflate: inflate) {
+            case .failure(let problem):
+                return .failure(problem)
+            case .success(let metadata):
+                return .success(
+                    Inspection(metadata: metadata, signature: IPA.signature(archive, inflate: inflate))
+                )
             }
         } catch let problem as ZipProblem {
             return .failure(problem == .notAZIP ? .notAZIP : .unreadableInfoPlist)

@@ -3,33 +3,18 @@ import JailbreakCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Laid out like the App Store's app list: rounded icon, name over subtitle,
+/// one pill on the right. The pill is the only deliberate difference - where the
+/// App Store offers "LADEN", a library entry shows the days left in its signing
+/// profile. Adding a file moved to the button top left, like an upload.
 struct SideloadView: View {
-    /// Not named `Section`: SwiftUI already has one, and shadowing it would
-    /// break every `Section { } header: { }` below.
-    private enum Pane: String, CaseIterable {
-        case store = "Store"
-        case importIPA = "Import"
-        case myApps = "Meine Apps"
-    }
-
     @StateObject private var store = SideloadStore()
-    @State private var pane: Pane = .store
-    @State private var repositoryURL = ""
     @State private var isPickingFile = false
+    @State private var repositoryURL = ""
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Bereich", selection: $pane) {
-                        ForEach(Pane.allCases, id: \.self) { item in
-                            Text(item.rawValue).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                }
-
                 if let status = store.status {
                     Section {
                         Text(status)
@@ -38,16 +23,24 @@ struct SideloadView: View {
                     }
                 }
 
-                switch pane {
-                case .store:      storeSection
-                case .importIPA:  importSection
-                case .myApps:     myAppsSection
-                }
-
+                librarySection
+                repositoryAppsSection
+                sourceSection
                 capabilitySection
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("Sideload X")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        isPickingFile = true
+                    } label: {
+                        Image(systemName: "arrow.up.circle")
+                            .font(.title3)
+                    }
+                    .accessibilityLabel("IPA hinzufügen")
+                    .disabled(store.isWorking)
+                }
                 if store.isWorking {
                     ToolbarItem(placement: .topBarTrailing) { ProgressView() }
                 }
@@ -63,10 +56,84 @@ struct SideloadView: View {
         }
     }
 
-    // MARK: - Store
+    // MARK: - My apps
 
     @ViewBuilder
-    private var storeSection: some View {
+    private var librarySection: some View {
+        Section {
+            if store.library.isEmpty {
+                EmptyLibraryCard { isPickingFile = true }
+            } else {
+                ForEach(store.library) { item in
+                    LibraryAppRow(item: item)
+                        .swipeActions {
+                            Button("Löschen", role: .destructive) { store.remove(item) }
+                        }
+                        .contextMenu {
+                            Button("Löschen", role: .destructive) { store.remove(item) }
+                        }
+                }
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Meine Apps")
+                    .font(.title3.bold())
+                    .textCase(nil)
+                Spacer()
+                if !store.library.isEmpty {
+                    Text("\(store.library.count)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .textCase(nil)
+                }
+            }
+        } footer: {
+            Text("Die Tage stammen aus embedded.mobileprovision in der IPA. Fehlt das Profil, ist die Datei unsigniert und hat kein Ablaufdatum - dann steht dort UNSIGNIERT.")
+                .font(.caption2)
+        }
+    }
+
+    // MARK: - Repository apps
+
+    @ViewBuilder
+    private var repositoryAppsSection: some View {
+        if !store.repositoryApps.isEmpty {
+            Section {
+                ForEach(store.repositoryApps) { app in
+                    HStack(spacing: 12) {
+                        AppIcon(seed: app.bundleIdentifier, symbol: "shippingbox.fill")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.name)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Text(app.version)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button("LADEN") {
+                            Task { await store.download(app) }
+                        }
+                        .buttonStyle(PillButtonStyle())
+                        .disabled(store.isWorking)
+                    }
+                    .padding(.vertical, 2)
+                }
+            } header: {
+                Text("Aus Quellen")
+                    .font(.title3.bold())
+                    .textCase(nil)
+            } footer: {
+                Text("Noch nicht heruntergeladen, deshalb kein Datum: das Ablaufdatum steht erst in der Datei, die hier landet.")
+                    .font(.caption2)
+            }
+        }
+    }
+
+    // MARK: - Sources
+
+    @ViewBuilder
+    private var sourceSection: some View {
         Section {
             TextField("https://apps.example.com/repo.json", text: $repositoryURL)
                 .textInputAutocapitalization(.never)
@@ -86,114 +153,27 @@ struct SideloadView: View {
                 }
                 .disabled(store.sources.isEmpty)
             }
+
+            ForEach(store.sources) { source in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(source.name).font(.subheadline)
+                    Text(source.urlString)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                .swipeActions {
+                    Button("Entfernen", role: .destructive) {
+                        Task { await store.removeSource(source) }
+                    }
+                }
+            }
         } header: {
-            Text("Quelle")
+            Text("Quellen")
+                .font(.title3.bold())
+                .textCase(nil)
         } footer: {
             Text("Nur HTTPS. Die JSON-Datei wird geprüft, bevor eine App daraus erscheint.")
-        }
-
-        if !store.sources.isEmpty {
-            Section("Quellen") {
-                ForEach(store.sources) { source in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.name).font(.subheadline)
-                        Text(source.urlString)
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    .swipeActions {
-                        Button("Entfernen", role: .destructive) {
-                            Task { await store.removeSource(source) }
-                        }
-                    }
-                }
-            }
-        }
-
-        Section("Apps") {
-            if store.repositoryApps.isEmpty {
-                Text("Noch keine Apps geladen. Quelle hinzufügen und aktualisieren.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(store.repositoryApps) { app in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(app.name).font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(app.version)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(app.bundleIdentifier)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.tertiary)
-                    if !app.detail.isEmpty {
-                        Text(app.detail).font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Button("IPA laden") {
-                        Task { await store.download(app) }
-                    }
-                    .font(.caption)
-                }
-            }
-        }
-    }
-
-    // MARK: - Import
-
-    @ViewBuilder
-    private var importSection: some View {
-        Section {
-            Button("IPA-Datei wählen") { isPickingFile = true }
-            Text("Die Datei wird in den App-Ordner kopiert und dort gelesen: ZIP-Struktur, Payload, Info.plist, Bundle Identifier, Version.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } header: {
-            Text("Datei")
-        }
-
-        if store.library.isEmpty {
-            Section {
-                Text("Noch keine IPA importiert.").font(.caption).foregroundStyle(.secondary)
-            }
-        } else {
-            Section("Bibliothek (\(store.library.count))") {
-                ForEach(store.library) { item in
-                    LibraryRow(item: item)
-                        .swipeActions {
-                            Button("Löschen", role: .destructive) { store.remove(item) }
-                        }
-                }
-            }
-        }
-    }
-
-    // MARK: - My Apps
-
-    @ViewBuilder
-    private var myAppsSection: some View {
-        if store.library.isEmpty {
-            Section {
-                Text("Keine Apps in der Bibliothek.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            Section {
-                ForEach(store.library) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        LibraryRow(item: item)
-                        Text("Signatur: keine · Installation: nicht möglich")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } header: {
-                Text("\(store.library.count) Apps")
-            } footer: {
-                Text("Version und Bundle Identifier stehen hier, weil sie aus der IPA gelesen wurden. Ablaufdatum gibt es keines, weil in dieser App nichts signiert ist.")
-            }
+                .font(.caption2)
         }
     }
 
@@ -203,9 +183,9 @@ struct SideloadView: View {
     private var capabilitySection: some View {
         Section {
             CapabilityRow(
-                title: "IPA importieren und lesen",
+                title: "IPA lesen und Ablaufdatum zeigen",
                 works: true,
-                detail: "ZIP, Payload, Info.plist, Bundle Identifier, Version, Größe."
+                detail: "ZIP, Payload, Info.plist, Bundle Identifier, Version, Größe, embedded.mobileprovision."
             )
             CapabilityRow(
                 title: "Repositories und Downloads",
@@ -224,35 +204,155 @@ struct SideloadView: View {
             )
         } header: {
             Text("Was diese App kann")
+                .font(.title3.bold())
+                .textCase(nil)
         } footer: {
             Text("Die beiden oberen Zeilen laufen wirklich. Die unteren sind der Grund, warum eine IPA hier liegen bleibt, statt zu starten.")
+                .font(.caption2)
         }
     }
 }
 
-private struct LibraryRow: View {
-    let item: LibraryItem
+// MARK: - App Store style building blocks
 
-    private var size: String {
-        ByteCountFormatter.string(fromByteCount: Int64(item.bytes), countStyle: .file)
+/// Rounded bundle icon. The gradient is derived from the bundle identifier with
+/// a plain scalar sum, not `hashValue`, which is randomised per process and
+/// would repaint every icon on each launch.
+private struct AppIcon: View {
+    let seed: String
+    let symbol: String
+
+    private var hue: Double {
+        let sum = seed.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }
+        return Double(sum) / 360
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(item.name).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(item.version)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-            Text(item.bundleIdentifier)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.tertiary)
-            Text("\(size) · Build \(item.build)")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color(hue: hue, saturation: 0.55, brightness: 0.95),
+                        Color(hue: (hue + 0.09).truncatingRemainder(dividingBy: 1), saturation: 0.72, brightness: 0.68),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .frame(width: 62, height: 62)
+            .overlay(
+                Image(systemName: symbol)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+/// The countdown capsule that sits where the App Store puts "LADEN".
+private struct Pill: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color(.tertiarySystemFill)))
+            .accessibilityLabel(text.lowercased())
+    }
+}
+
+private struct PillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color(.tertiarySystemFill)))
+            .opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
+private struct LibraryAppRow: View {
+    let item: LibraryItem
+
+    private var state: LicenseState { item.licenseState }
+
+    private var tint: Color {
+        switch state {
+        case .unsigned: return .secondary
+        case .expired: return .red
+        case .active: return .accentColor
         }
+    }
+
+    /// The date itself, so the countdown is checkable instead of just believed.
+    private var expiryDetail: String? {
+        guard let expiresAt = item.expiresAt else { return nil }
+        let date = expiresAt.formatted(date: .abbreviated, time: .omitted)
+        if let team = item.teamName, !team.isEmpty {
+            return "Signiert bis \(date) · \(team)"
+        }
+        return "Signiert bis \(date)"
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AppIcon(seed: item.bundleIdentifier, symbol: "shippingbox.fill")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text("\(item.version) · \(item.bundleIdentifier)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if let expiryDetail {
+                    Text(expiryDetail)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Pill(text: License.badge(for: state), tint: tint)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct EmptyLibraryCard: View {
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "arrow.down.app")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("Noch keine App")
+                .font(.headline)
+            Text("Oben links eine IPA auswählen.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("IPA hinzufügen", action: action)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
     }
 }
 

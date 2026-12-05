@@ -21,7 +21,10 @@ JailbreakCore/                  Swift-Package, kein UIKit/SwiftUI
     Zip.swift                   ZIP-Central-Directory lesen, ohne Fremdbibliothek
     IPA.swift                   Payload/Info.plist -> Name, Bundle ID, Version
     Repository.swift            Quellen-JSON, HTTPS-Pflicht, Update-Vergleich
-  Tests/JailbreakCoreTests/     63 XCTest-Fälle
+    Provisioning.swift          embedded.mobileprovision -> ExpirationDate, Team
+    License.swift               Resttage und Zustand aus einem Datum
+    Inflate.swift               Raw Deflate über Apples Compression (nur Darwin)
+  Tests/JailbreakCoreTests/     77 XCTest-Fälle (80 mit dem macOS-Inflater-Test)
 JailbreakLab/                   iOS-App-Target, nutzt das Package
   KernelPrimitives.swift        KernelAccess, ExploitProvider (der leere Hohlraum)
   JailbreakController.swift     Stage-Machine wie Dopamine
@@ -34,7 +37,7 @@ JailbreakLab/                   iOS-App-Target, nutzt das Package
   JailbreakView.swift           Jailbreak-Bildschirm
   LocationView.swift            Standort-Wechsler
   PairingView.swift             Pairing-Modus
-  SideloadView.swift            Sideload X: Store / Import / Meine Apps
+  SideloadView.swift            Sideload X im App-Store-Layout, Upload oben links
 build-ipa.sh                    .app -> .ipa; --selftest überall lauffähig
 test-core.sh                    Tests mit erreichbarer Toolchain (nativ oder WSL)
 tools/
@@ -50,24 +53,25 @@ tools/
 Swift version 6.4.3 (swift-6.4.3-RELEASE), Target: x86_64-unknown-linux-gnu
 Build complete!
 Test Suite 'All tests' passed
-  Executed 63 tests, with 0 failures (0 unexpected) in 0.117 seconds
-    BootstrapTests   6 tests, 0 failures
-    IPATests         9 tests, 0 failures
-    LocationTests    9 tests, 0 failures
-    PairingTests    13 tests, 0 failures
-    RepositoryTests  6 tests, 0 failures
-    SupportTests     7 tests, 0 failures
-    VersionTests     6 tests, 0 failures
-    ZipTests         7 tests, 0 failures
+  Executed 77 tests, with 0 failures (0 unexpected) in 0.019 seconds
+    BootstrapTests     6 tests, 0 failures
+    IPATests           9 tests, 0 failures
+    LicenseTests       6 tests, 0 failures
+    LocationTests      9 tests, 0 failures
+    PairingTests      13 tests, 0 failures
+    ProvisioningTests  8 tests, 0 failures
+    RepositoryTests    6 tests, 0 failures
+    SupportTests       7 tests, 0 failures
+    VersionTests       6 tests, 0 failures
+    ZipTests           7 tests, 0 failures
 ```
 
-Auf dem macOS-Runner kommen drei Fälle dazu (66 insgesamt): sie erzeugen eine
+Auf dem macOS-Runner kommen drei Fälle dazu (80 insgesamt): sie erzeugen eine
 deflate-komprimierte Info.plist und lesen sie durch den echten Inflater. Unter
 Linux sind sie per `#if canImport(Compression)` nicht kompiliert.
-```
 
 Reproduzieren: `./test-core.sh`. Auf einem Mac mit Xcode genügt
-`cd JailbreakCore && swift test`. Dieselben 19 Tests laufen im CI mit
+`cd JailbreakCore && swift test`. Dieselben Fälle laufen im CI mit
 Xcode 26.6 auf macOS durch, bevor dort gebaut wird.
 
 `swift test` endet mit Exit 0, wenn ein Filter auf nichts passt. `./test-core.sh`
@@ -105,9 +109,17 @@ Beide Bildschirme sind eingebaut und tun, was ohne Jailbreak möglich ist:
 
 ## Sideload X (vierter Reiter)
 
-Drei Bildschirme: **Store** (HTTPS-Quellen, JSON-Prüfung, Download in die
-Bibliothek), **Import** (IPA wählen, einlesen, ablegen), **Meine Apps** (was in
-der Bibliothek liegt).
+Der Reiter sieht aus wie die App-Liste des App Store: abgerundetes Icon (Farbton
+aus einer Skalar-Summe des Bundle Identifier, nicht aus `hashValue`, das pro
+Prozess wechselt), Name über Untertitel, rechts eine Kapsel. Genau dort sitzt
+der Unterschied: statt „LADEN" steht in der Bibliothek die Restlaufzeit der
+Signatur — `7 TAGE`, `1 TAG`, `ABGELAUFEN` oder `UNSIGNIERT`, darunter das
+konkrete Datum mit Teamname.
+
+Oben links sitzt der Upload-Knopf für eine neue IPA; ohne Einträge führt auch
+die leere Karte dorthin. Darunter **Aus Quellen** (was die Repositories
+anbieten, Kapsel `LADEN`) und **Quellen** (HTTPS-URL hinzufügen, aktualisieren,
+entfernen).
 
 Was wirklich läuft: `ZipArchive` liest das Central Directory selbst — kein
 Fremdpaket, dafür 200 Zeilen Parsing und Tests gegen handgebaute Archive.
@@ -117,6 +129,16 @@ Version und Build. `Repository` validiert das Quellen-JSON und verlangt HTTPS
 auch für jede Download-URL, nicht nur für die Quelle. Entpackt wird über Apples
 `Compression` mit `COMPRESSION_ZLIB`, das genau den headerlosen Deflate-Strom
 erwartet, den ZIP speichert.
+
+Woher die Tage kommen: `Provisioning` schneidet aus dem CMS-Umschlag der
+`embedded.mobileprovision` den XML-Block zwischen `<?xml` und `</plist>` heraus
+und liest `ExpirationDate`, `TeamName` und `Name` — die DER-Bytes der Signatur
+stören dabei nicht. `License` rechnet daraus ganze Tage, aufgerundet: vier
+Stunden Restzeit sind ein Tag, nicht null. Fehlt das Profil in der Datei, gibt
+es kein Datum, und dann steht `UNSIGNIERT` statt einer erfundenen Zahl. Ein
+Helper-Bundle (`.../PlugIns/X.app/...`) kann mit seinem Profil nicht einspringen,
+weil der Pfad wie bei der Info.plist genau drei Teile haben muss. Bibliotheken
+aus der Zeit vor dieser Änderung werden beim Start einmal nachgelesen.
 
 Was **nicht** läuft und im Reiter unter „Was diese App kann" steht:
 Signieren und Installieren. Ohne Zertifikat und Provisioning Profile gibt es

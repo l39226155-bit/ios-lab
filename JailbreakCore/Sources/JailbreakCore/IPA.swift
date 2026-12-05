@@ -78,6 +78,36 @@ public enum IPA {
         return candidates.first
     }
 
+    /// `Payload/Name.app/embedded.mobileprovision` - the signing profile, when
+    /// the .ipa has one. Same three-component rule as the Info.plist, so a
+    /// helper app's profile cannot be picked instead.
+    public static func provisioningPath(in entries: [ZipEntry]) -> String? {
+        let candidates = entries
+            .map(\.path)
+            .filter { path in
+                let parts = path.split(separator: "/")
+                return parts.count == 3
+                    && String(parts[0]) == "Payload"
+                    && String(parts[1]).hasSuffix(".app")
+                    && String(parts[2]) == "embedded.mobileprovision"
+            }
+            .sorted()
+        return candidates.first
+    }
+
+    /// nil for an unsigned .ipa, which is the honest answer and not a date.
+    public static func signature(
+        _ archive: ZipArchive,
+        inflate: (Data, Int) -> Data? = { _, _ in nil }
+    ) -> ProvisioningProfile? {
+        guard let path = provisioningPath(in: archive.entries),
+              let entry = archive.entry(at: path),
+              case .success(let data) = archive.read(entry, inflate: inflate) else {
+            return nil
+        }
+        return Provisioning.profile(from: data)
+    }
+
     public static func appName(fromPlistPath path: String) -> String {
         let folder = path.split(separator: "/").dropLast().last.map(String.init) ?? ""
         return folder.hasSuffix(".app") ? String(folder.dropLast(4)) : folder

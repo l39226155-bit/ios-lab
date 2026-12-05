@@ -101,6 +101,32 @@ func makeStoredZip(_ files: [(String, Data)]) -> Data {
     makeZip(files.map { ZipFixture(path: $0.0, method: 0, compressed: $0.1, uncompressedSize: $0.1.count) })
 }
 
+/// A provisioning profile payload. `expiration: nil` leaves the key out, which
+/// is what a broken profile looks like.
+func makeProvisioningProfile(
+    expiration: Date?,
+    name: String = "Profil",
+    team: String = "Team"
+) -> Data {
+    var dictionary: [String: Any] = ["Name": name, "TeamName": team]
+    if let expiration {
+        dictionary["ExpirationDate"] = expiration
+    }
+    return try! PropertyListSerialization.data(
+        fromPropertyList: dictionary, format: .xml, options: 0
+    )
+}
+
+/// Puts a plist inside the PKCS#7/CMS wrapper a real profile has. The bytes
+/// around the payload stand in for the DER signature and certificates.
+func wrapInCMSEnvelope(
+    _ payload: Data,
+    prefix: [UInt8] = [0x30, 0x82, 0x1f, 0x2e, 0x06, 0x09, 0x2a, 0x86, 0x48],
+    suffix: [UInt8] = [0xa0, 0x82, 0x05, 0x0b, 0x30, 0x82]
+) -> Data {
+    Data(prefix) + payload + Data(suffix)
+}
+
 /// An Info.plist as an app bundle really carries it.
 func makeInfoPlist(
     bundleIdentifier: String = "com.example.demo",
