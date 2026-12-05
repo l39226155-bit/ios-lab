@@ -13,18 +13,24 @@ public enum Inflate {
         guard expectedSize >= 0 else { return nil }
         guard expectedSize > 0 else { return Data() }
 
-        var output = Data(count: expectedSize)
+        // One byte of headroom on purpose: when the stream is longer than the
+        // entry claims, libcompression fills the buffer and reports exactly the
+        // buffer size, so a buffer of expectedSize would make a truncated result
+        // indistinguishable from a complete one. With capacity = size + 1 an
+        // over-long stream comes back as size + 1 and is rejected below.
+        let capacity = expectedSize + 1
+        var output = Data(count: capacity)
         let written = output.withUnsafeMutableBytes { destination -> Int in
             guard let target = destination.bindMemory(to: UInt8.self).baseAddress else { return 0 }
             return data.withUnsafeBytes { source -> Int in
                 guard let input = source.bindMemory(to: UInt8.self).baseAddress else { return 0 }
                 return compression_decode_buffer(
-                    target, expectedSize, input, data.count, nil, COMPRESSION_ZLIB
+                    target, capacity, input, data.count, nil, COMPRESSION_ZLIB
                 )
             }
         }
         guard written == expectedSize else { return nil }
-        return output
+        return Data(output.prefix(written))
     }
 
     /// The other direction, used by the tests to build an archive whose entry is
