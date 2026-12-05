@@ -145,8 +145,11 @@ aus der Zeit vor dieser Änderung werden beim Start einmal nachgelesen.
 
 ## Installieren einer fertig signierten IPA
 
-Ein Eintrag in der Bibliothek ist antippbar: der Dialog fragt die UDID ab und
-sagt vorher, ob ein Install überhaupt möglich ist. `Install.verdict` prüft in
+Ein Eintrag in der Bibliothek ist antippbar: der Dialog holt die UDID aus der
+zuletzt im Pairing-Reiter geprüften `.mobiledevicepairing` (`PairingVault`
+schreibt sie normalisiert in die UserDefaults) und sagt vorher, ob ein Install
+überhaupt möglich ist. Eintippen bleibt als Rückfall, wenn keine Datei vorliegt —
+eine Sandbox-App kann die UDID nicht selbst lesen. `Install.verdict` prüft in
 dieser Reihenfolge: Profil vorhanden, Profil nicht abgelaufen,
 `application-identifier` gehört zur Bundle ID (Wildcards wie `dev.local.*`
 zählen, `dev.loc*` nicht), `TeamIdentifier` stimmt mit dem Team aus dem

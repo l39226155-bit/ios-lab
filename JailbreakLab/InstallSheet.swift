@@ -9,7 +9,9 @@ struct InstallSheet: View {
     let fileURL: URL
 
     @StateObject private var controller = InstallController()
-    @State private var udid = ""
+    /// Prefilled from the pairing file the user already imported; still
+    /// editable, because a different record may describe a different device.
+    @State private var udid = PairingVault.udid ?? ""
     @Environment(\.dismiss) private var dismiss
 
     private var verdict: InstallVerdict {
@@ -47,6 +49,11 @@ struct InstallSheet: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .keyboardType(.asciiCapable)
+                    if let source = PairingVault.fileName, udid == PairingVault.udid {
+                        Text("Aus \(source) übernommen, mit demselben Wert wie im Profil.")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: verdict.isReady ? "checkmark.circle.fill" : "xmark.circle")
                             .foregroundStyle(verdict.isReady ? Color.green : Color.secondary)
@@ -57,7 +64,7 @@ struct InstallSheet: View {
                 } header: {
                     Text("Dieses Gerät")
                 } footer: {
-                    Text("Eine Sandbox-App kann die UDID nicht selbst lesen. Sie steht in der .mobiledevicepairing (Reiter Pairing) oder dort, wo diese IPA signiert wurde.")
+                    Text("Die UDID kommt aus der zuletzt im Reiter Pairing geprüften .mobiledevicepairing. Eine Sandbox-App kann sie nicht selbst lesen - ohne diese Datei bleibt nur eintippen.")
                         .font(.caption2)
                 }
 

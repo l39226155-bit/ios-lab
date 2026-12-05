@@ -74,6 +74,14 @@ final class InstallTests: XCTestCase {
         )
     }
 
+    /// The bridge the app relies on: a pairing file writes the dashed form, a
+    /// profile lists the packed form, and both must be the same device.
+    func testDashedPairingUDIDMatchesPackedProfileEntry() {
+        let fromPairingFile = "00008030-001A2C3D4E5F6071"
+        let fromProfile = "00008030001a2c3d4e5f6071"
+        XCTAssertEqual(verdict(profile(devices: [fromProfile]), udid: fromPairingFile), .ready)
+    }
+
     func testMissingUDIDIsNotTreatedAsMatch() {
         guard case .deviceNotRegistered = verdict(profile(), udid: "") else {
             return XCTFail("ohne UDID darf nichts als installierbar gelten")
