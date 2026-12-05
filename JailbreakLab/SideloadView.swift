@@ -203,9 +203,14 @@ struct SideloadView: View {
                 detail: "HTTPS-Quellen, JSON-Prüfung, Download in die Bibliothek."
             )
             CapabilityRow(
-                title: "Fertige IPA installieren (itms-services)",
+                title: "Installierbarkeit prüfen",
                 works: true,
-                detail: "Profil, Ablauf, Zuordnung zur Bundle ID und UDID werden vorher geprüft; die Dateien liefert die App über 127.0.0.1 aus. Ob iOS Loopback-Manifeste annimmt, ist nicht garantiert."
+                detail: "Profil, Ablauf, Zuordnung zur Bundle ID und UDID werden vor der Installation geprüft. Das läuft wirklich."
+            )
+            CapabilityRow(
+                title: "IPA per itms-services installieren",
+                works: false,
+                detail: "Die Vorprüfung läuft, die Installation selbst aber nicht: auf iOS 18+ braucht ein Loopback-Manifest Associated Domains, Custom Network Protocol und Network Extensions im Profil; veröffentlichte Signer lösen das mit diesen Entitlements oder einem externen HTTPS-Manifest."
             )
             CapabilityRow(
                 title: "Signieren mit Apple-ID",

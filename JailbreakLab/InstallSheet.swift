@@ -84,7 +84,7 @@ struct InstallSheet: View {
                 } header: {
                     Text("Installation")
                 } footer: {
-                    Text("Der Aufruf geht als itms-services an iOS; Manifest und IPA liefert diese App über 127.0.0.1 aus, weil eine Sandbox sonst nichts erreichbar hosten kann. Signiert wird hier nichts.")
+                    Text("Der Aufruf geht als itms-services an iOS; Manifest und IPA liefert diese App über 127.0.0.1 aus. Signiert wird hier nichts. Erwarte keinen Dialog: für ein Loopback-Manifest verlangt iOS 18+ Entitlements, die dieses Profil nicht hat — die Vorprüfung oben ist der Teil, der verlässlich stimmt.")
                         .font(.caption2)
                 }
             }

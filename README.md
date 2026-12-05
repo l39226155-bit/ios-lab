@@ -170,10 +170,32 @@ aus der Datei und schickt den nächsten erst, wenn der vorige an den Transport
 auf das Schließen durch den Client gewartet — ein `cancel()` direkt nach dem
 letzten Block könnte den Rest verwerfen und iOS eine abgeschnittene IPA geben.
 
-**Grenze, die ich nicht überschreiten kann:** Ob iOS ein Manifest von `127.0.0.1`
-annimmt, ist nicht dokumentiert und auf diesem Rechner nicht überprüfbar. Der
-Dialog schreibt deshalb hin, was `UIApplication.open` zurückgegeben hat, statt
-„installiert" zu behaupten.
+**Grenze, die ich nicht überschreiten kann:** Nachgesehen, nicht geraten —
+veröffentlichte On-Device-Signer schreiben, dass ein lokales Manifest auf iOS 18
+`Associated Domains`, `Custom Network Protocol`, `MDM Managed Associated Domains`
+und `Network Extensions` im Profil braucht (RyukSign-README); ForgeSign behilft
+sich entsprechend mit einem **entfernten HTTPS-Manifest**, während die IPA lokal
+bleibt. Unser Profil hat keine dieser Entitlements, also ist der Knopf ein
+Versuch: der Dialog schreibt hin, was `UIApplication.open` zurückgegeben hat.
+
+## Warum das nicht „genau wie SideStore" ist
+
+SideStore macht drei Dinge, die diese App nicht kann, und keine davon ist eine
+UI-Frage:
+
+1. **Neu signieren** mit deinem Apple-ID-Zertifikat. Dafür braucht es Anisette
+   (Apple gibt es nur an echte Macs/iOS-Geräte) und die Developer-API.
+2. **Lockdownd ansprechen.** SideStore redet über `minimuxer` und `LocalDevVPN`
+   mit `lockdownd`/AFC und lädt die IPA nach `/PublicStaging/`. Dafür muss die
+   App selbst mit `NetworkExtensions`-Entitlements signiert sein, und `LocalDevVPN`
+   ist ein eigener App-Store-App mit diesen Rechten — nicht etwas, das eine
+   Sandbox-App nachbauen kann.
+3. **Einmal einen Computer.** `iloader`/AltServer signieren und installieren die
+   erste Kopie und legen die `.mobiledevicepairing` an, die danach alles trägt.
+
+Der ehrliche Vergleich: SideStore signiert und installiert; diese App prüft und
+zeigt. Der Install-Knopf bleibt drin, weil er den echten Aufruf macht und das
+erklärt, was passiert — aber er wird nicht als funktionierend ausgegeben.
 
 Was **nicht** läuft und im Reiter unter „Was diese App kann" steht: Signieren mit
 Apple-ID. Dafür bräuchte es Anisette-Daten (Apple gibt sie nur an echte Macs und
